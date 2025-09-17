@@ -3,6 +3,7 @@ from enum import Enum
 import random
 from copy import deepcopy
 
+
 class Color(Enum):
     WHITE = 0
     ORANGE = 1
@@ -11,12 +12,17 @@ class Color(Enum):
     GREEN = 4
     YELLOW = 5
 
+
 class Direction(Enum):
     CLOCKWISE = 1
-    ANTCLOCKWISE = -1
+    ANTICLOCKWISE = -1
 
 
-OPPPOSITES = {Color.WHITE: Color.YELLOW, Color.YELLOW: Color.WHITE, Color.BLUE: Color.GREEN, Color.GREEN: Color.BLUE, Color.RED: Color.ORANGE, Color.ORANGE: Color.RED}
+OPPPOSITES = {
+    Color.WHITE: Color.YELLOW, Color.YELLOW: Color.WHITE,
+    Color.BLUE: Color.GREEN, Color.GREEN: Color.BLUE,
+    Color.RED: Color.ORANGE, Color.ORANGE: Color.RED
+}
 
 # triplets (top, front, right) - Represent Relative Face Orientation
 TRIPLETS = []
@@ -52,22 +58,40 @@ def initialzie_triplets():
 initialzie_triplets()
 
 
-def get_triplets_for_color(color):
+def get_clockwise_triplets_for_color(color):
     color_triplets = []
     for triplet in TRIPLETS:
         if triplet[0] == color:
             color_triplets.append(triplet)
-    return color_triplets
+
+    clockwise_tripletes = [color_triplets[0]]
+    
+    for i in range(3):
+        prev_t, prev_f, prev_r = clockwise_tripletes[-1]
+        for t, f, r in color_triplets[1:]:
+            if r == prev_f:
+                clockwise_tripletes.append((t, f, r))
+                break
+    
+    if len(clockwise_tripletes) != 4:
+        raise Exception("Invalid triplets")
+    return clockwise_tripletes
 
 
 class Cube:
+    """
+    Cube is represented as a dictionary with 6 colors as keys representing 6 faces.
+    Each face is represented as a dictionary with keys as the neighbour face(s) and the value as color of the piece between the face and neighbour face(s).
+    For edge pieces, the key is the neighbour face color. For corner pieces, the key is a tuple of neighbour faces colors attached to that piece.
+    Cube can be rotated around a color, in clockwise or anticlockwise direction.
+    """
     
     def __init__(self):
         self.cube = dict()
 
         for color in Color:
             self.cube[color] = dict()
-            color_triplets = get_triplets_for_color(color)
+            color_triplets = get_clockwise_triplets_for_color(color)
             # corners
             for triplet in color_triplets:
                 self.cube[color][(triplet[1], triplet[2])] = color
@@ -79,53 +103,60 @@ class Cube:
 
         # for display
         self._last_height = 0
+
+
+    def get_corner_colors(self, top, front, right):
+        corner_top = self.cube[top][(front, right)]
+        corner_front = self.cube[front][(right, top)]
+        corner_right = self.cube[right][(top, front)]
+
+        return (corner_top, corner_front, corner_right)
         
 
     def rotate(self, color, direction=Direction.CLOCKWISE):
-
-        def get_prev_triplet(triplet, color_triplets):
-            top, front, right = triplet
-            for t, f, r in color_triplets:
-                if right == f:
-                    return (t, f, r)
-                
-        def get_next_triplet(triplet, color_triplets):
-            top, front, right = triplet
-            for t, f, r in color_triplets:
-                if front == r:
-                    return (t, f, r)
+        self.moves.append((color, direction))
 
         if direction == Direction.CLOCKWISE:
             orig = deepcopy(self.cube)
-            color_triplets = get_triplets_for_color(color)
+            color_triplets = get_clockwise_triplets_for_color(color)
+            prev_triplet = color_triplets[-1]
             for triplet in color_triplets:
                 top, front, right = triplet
+                
+                # update front edge
                 self.cube[color][front] = orig[color][right]
-                # update neighbour
+                
+                # update front neighbour edge
                 self.cube[front][color] = orig[right][color]
                 
-                prev_triplet = get_prev_triplet(triplet, color_triplets)
+                # update front right corner
                 back = prev_triplet[2]
                 self.cube[color][(front, right)] = orig[color][(right, back)]
 
-                # update neighbours
+                # update front and right neighbours corners
                 self.cube[front][(right, color)] = orig[right][(back, color)]
                 self.cube[right][(color, front)] = orig[back][(color, right)]
 
-        elif direction == Direction.ANTCLOCKWISE:
+                prev_triplet = triplet
+
+        elif direction == Direction.ANTICLOCKWISE:
             orig = deepcopy(self.cube)
-            color_triplets = get_triplets_for_color(color)
-            for triplet in color_triplets:
+            color_triplets = get_clockwise_triplets_for_color(color)
+            for index, triplet in enumerate(color_triplets):
                 top, front, right = triplet
-                self.cube[color][right] = orig[color][front]
-                # update neighbour
-                self.cube[right][color] = orig[front][color]
-                
-                next_triplet = get_next_triplet(triplet, color_triplets)
+                next_triplet = color_triplets[(index+1) % 4]
                 left = next_triplet[1]
+                
+                # update right edge
+                self.cube[color][right] = orig[color][front]
+                
+                # update right neighbour edge
+                self.cube[right][color] = orig[front][color]
+
+                # update front right corner
                 self.cube[color][(front, right)] = orig[color][(left, front)]
 
-                # update neighbours
+                # update front and right neighbours corners
                 self.cube[front][(right, color)] = orig[left][(front, color)]
                 self.cube[right][(color, front)] = orig[front][(color, left)]
 
@@ -139,13 +170,12 @@ class Cube:
             color = random.choice([c for c in Color])
             direction = random.choice([d for d in Direction])
             self.rotate(color, direction)
-            self.moves.append((color, direction))
-
+            
 
     def undo(self):
         try:
             last_move = self.moves.pop()
-            opp_dir = Direction.ANTCLOCKWISE if last_move[1] == Direction.CLOCKWISE else Direction.CLOCKWISE
+            opp_dir = Direction.ANTICLOCKWISE if last_move[1] == Direction.CLOCKWISE else Direction.CLOCKWISE
             self.rotate(last_move[0], opp_dir)
         except IndexError:
             print("Cannot Undo further")
@@ -158,7 +188,7 @@ class Cube:
         
         front_matrix = [[None, None, None] for i in range(3)]
 
-        front_triplets = get_triplets_for_color(color)
+        front_triplets = get_clockwise_triplets_for_color(color)
         for triplet in front_triplets:
 
             if triplet[1] == top_color:
@@ -183,6 +213,22 @@ class Cube:
 
     def to_cube_matrix(self, front_color, top_color):
 
+        """
+        Convert cube from dictionary to 3D Matrix. In this the indices are Y=5, G=4 [Top], R=3, W=0 [Front], O=1, B=2
+                    Y Y Y
+                    Y Y Y
+                    Y Y Y
+                    G G G
+                    G G G
+                    G G G
+              R R R W W W O O O
+              R R R W W W O O O
+              R R R W W W O O O
+                    B B B
+                    B B B
+                    B B B
+        """
+
         if OPPPOSITES[top_color] == front_color:
             raise Exception("Invalid Front and Top Colors")
         
@@ -190,7 +236,7 @@ class Cube:
 
         cube_matrix[0] = self.get_face_matrix(color=front_color, top_color=top_color)
 
-        top_triplets = get_triplets_for_color(top_color)
+        top_triplets = get_clockwise_triplets_for_color(top_color)
         for triplet in top_triplets:
             if triplet[1] == front_color:
                 right_color = triplet[2]
@@ -295,20 +341,19 @@ class Cube:
         self._last_height = len(lines)
 
 
+if __name__ == "__main__":
+    c = Cube()
+    # print(c.cube[Color.WHITE])
+    c.display_cube(front_color=Color.GREEN, top_color=Color.WHITE)
 
-c = Cube()
-# print(c.cube[Color.WHITE])
-c.display_cube(front_color=Color.GREEN, top_color=Color.WHITE)
+    c.rotate(Color.ORANGE)
+    print("\nrotate orange\n")
+    c.display_cube(front_color=Color.GREEN, top_color=Color.WHITE)
 
-c.rotate(Color.ORANGE)
-c.moves.append((Color.ORANGE, Direction.CLOCKWISE))
-print("\nrotate orange\n")
-c.display_cube(front_color=Color.GREEN, top_color=Color.WHITE)
+    c.undo()
+    print("\nundo\n")
+    c.display_cube(front_color=Color.GREEN, top_color=Color.WHITE)
 
-c.undo()
-print("\nundo\n")
-c.display_cube(front_color=Color.GREEN, top_color=Color.WHITE)
-
-c.shuffle()
-print("\n Shuffled\n")
-c.display_cube(front_color=Color.GREEN, top_color=Color.WHITE)
+    c.shuffle()
+    print("\n Shuffled\n")
+    c.display_cube(front_color=Color.GREEN, top_color=Color.WHITE)
