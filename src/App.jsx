@@ -10,8 +10,8 @@ console.log(initial_cube_state['W']);
 
 // cube center peices fixed wrt its origin. Camera moves around the cube on mouse interaction (with help of OrbitControls)
 // Fixed positions of center pieces
-const POSITION_GREEN = [ 1, 0, 0]
-const POSITION_BLUE = [ -1, 0, 0]
+const POSITION_GREEN = [1, 0, 0]
+const POSITION_BLUE = [-1, 0, 0]
 const POSITION_YELLOW = [0, 1, 0]
 const POSITION_WHITE = [ 0, -1, 0]
 const POSITION_RED = [ 0, 0, 1]
@@ -25,6 +25,25 @@ const POSITION_MAP = {
   'R': POSITION_RED,
   'O': POSITION_ORANGE
 }
+
+const faceNormals = {
+  'G': new THREE.Vector3(...POSITION_GREEN),  // Green
+  'B': new THREE.Vector3(...POSITION_BLUE), // Blue
+  'Y': new THREE.Vector3(...POSITION_YELLOW),  // Yellow
+  'W': new THREE.Vector3(...POSITION_WHITE), // White
+  'R': new THREE.Vector3(...POSITION_RED),  // Red
+  'O': new THREE.Vector3(...POSITION_ORANGE)  // Orange
+};
+
+
+const OPPOSITE_FACES = {
+  'G': 'B', 
+  'B': 'G',
+  'Y': 'W',
+  'W': 'Y',
+  'R': 'O',
+  'O': 'R'
+};
 
 // define color orientations - depends on position
 // const ORIENTATION_MAP = {
@@ -227,12 +246,29 @@ function rotateAroundWorldPoint(obj, point, axis, angle) {
 }
 
 
+function getBestMatchingFace(targetVector) {
+  let maxDot = -Infinity;
+  let bestFace = null;
+
+  for (const face in faceNormals) {
+    const dot = targetVector.dot(faceNormals[face]);
+    if (dot > maxDot) {
+      maxDot = dot;
+      bestFace = face;
+    }
+  }
+  return bestFace;
+}
+
+
 export default function App() {
   const mountRef = useRef(null);
   const piecesRef = useRef([]);
   const animationStateRef = useRef({ isAnimating: false });
   const cubeRef = useRef(null);
   const controlsRef = useRef(null);
+  const orientationRef = useRef({});
+  const touchState = useRef({ timeout: null, lastTouch: { x: 0, y: 0 } });
 
   const resetCube = useCallback(() => {
     if (!cubeRef.current) return;
@@ -252,44 +288,31 @@ export default function App() {
   }, []);
 
   const rotateCubeFace = useCallback((face, isClockwise = true) => {
+    if (!face) {
+      console.warn("Rotate call ignored: face is not determined yet.");
+      return;
+    }
     if (animationStateRef.current.isAnimating) return;
 
     const pieces = piecesRef.current;
     const direction = isClockwise ? -1 : 1; // mathematical clockwise if different than visual clockwise
     const targetAngle = direction * (Math.PI / 2);
 
-    let axis;
-    const point = new THREE.Vector3(0, 0, 0);
-    let piecesToAnimate;
-
-    switch (face) {
-      case 'F':
-        axis = new THREE.Vector3(0, 0, 1);
-        piecesToAnimate = pieces.filter(p => Math.round(p.position.z) === 1);
-        break;
-      case 'B':
-        axis = new THREE.Vector3(0, 0, -1);
-        piecesToAnimate = pieces.filter(p => Math.round(p.position.z) === -1);
-        break;
-      case 'U':
-        axis = new THREE.Vector3(0, 1, 0);
-        piecesToAnimate = pieces.filter(p => Math.round(p.position.y) === 1);
-        break;
-      case 'D':
-        axis = new THREE.Vector3(0, -1, 0);
-        piecesToAnimate = pieces.filter(p => Math.round(p.position.y) === -1);
-        break;
-      case 'R':
-        axis = new THREE.Vector3(1, 0, 0);
-        piecesToAnimate = pieces.filter(p => Math.round(p.position.x) === 1);
-        break;
-      case 'L':
-        axis = new THREE.Vector3(-1, 0, 0);
-        piecesToAnimate = pieces.filter(p => Math.round(p.position.x) === -1);
-        break;
-      default:
-        return;
+    const axis = faceNormals[face];
+    if (!axis) {
+      console.error("Invalid face provided for rotation:", face);
+      return;
     }
+    const point = new THREE.Vector3(0, 0, 0);
+    
+    // Select pieces on the specified face using dot product
+    // A piece is on the face if its position vector has a strong component in the direction of the face normal.
+    
+    const piecesToAnimate = pieces.filter(p => p.position.dot(axis) > 0.5);
+
+    console.log("Rotating pieces on face:", face);
+    console.log("Axis:", axis);
+    console.log("Pieces:", piecesToAnimate.map(p => [p.name, p.position.x, p.position.y, p.position.z]));
 
     animationStateRef.current = {
       isAnimating: true,
@@ -352,10 +375,20 @@ export default function App() {
     piecesRef.current = pieces;
 
     // fix camera at diagonal of Top, Front and Right Faces
-    camera.position.x = 2;
+    camera.position.x = 0;
     camera.position.y = 2;
     camera.position.z = 4;
     camera.lookAt(0, 0, 0);
+
+    // camera.up.set(0,0,-1)
+
+    // console.log("")
+
+    console.log("Camera rotation", camera.rotation, camera.getWorldDirection(new THREE.Vector3), camera.up)
+    // camera.rotateOnAxis(new THREE.Vector3(1, 0, 0), Math.PI/4)
+    // console.log(camera.localToWorld(new THREE.Vector3(0, 0, 0)))
+    // console.log("Camera rotation after", camera.rotation, camera.getWorldDirection(new THREE.Vector3))
+
 
     function animate() {
       const animState = animationStateRef.current;
@@ -394,6 +427,132 @@ export default function App() {
 
     const controls = new OrbitControls( camera, renderer.domElement );
     controlsRef.current = controls;
+
+    const updateCameraOrientation = () => {
+      const cameraDirection = new THREE.Vector3();
+      camera.getWorldDirection(cameraDirection); // Points into the scene (away from camera)
+
+      // 1. Find the front face (most aligned with where the camera is looking)
+      const frontVector = cameraDirection.clone().negate(); // Vector from cube center to camera
+      const frontFace = getBestMatchingFace(frontVector);
+      const frontNormal = faceNormals[frontFace];
+
+      let upFace, rightFace;
+
+      // Handle the special case where the camera is looking at the top or bottom faces
+      if (Math.abs(frontNormal.y) > 0.99) { // Is front face Y or W?
+        // When looking top-down, the camera's local "right" determines the right face.
+        const cameraRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+        rightFace = getBestMatchingFace(cameraRight);
+
+        // Up face is then derived from the cross product of front and right.
+        const upNormal = new THREE.Vector3().crossVectors(frontNormal, faceNormals[rightFace]);
+        upFace = getBestMatchingFace(upNormal);
+
+      } else { // Handle side views
+        // 2. Determine a stable "up" direction relative to the front face using projection
+        const cameraUp = camera.up.clone(); // World up (0,1,0)
+        const projectedUp = cameraUp.sub(frontNormal.clone().multiplyScalar(cameraUp.dot(frontNormal))).normalize();
+        upFace = getBestMatchingFace(projectedUp);
+
+        // 3. Determine the "right" face using the cross product of up and front
+        const rightNormal = new THREE.Vector3().crossVectors(faceNormals[upFace], frontNormal);
+        rightFace = getBestMatchingFace(rightNormal);
+      }
+      
+      orientationRef.current = {
+        'F': frontFace,
+        'U': upFace,
+        'R': rightFace,
+        'B': OPPOSITE_FACES[frontFace],
+        'D': OPPOSITE_FACES[upFace],
+        'L': OPPOSITE_FACES[rightFace],
+      };
+
+      console.log(`Front: ${frontFace}, Up: ${upFace}, Right: ${rightFace}`);
+    };
+
+    controls.addEventListener('change', updateCameraOrientation);
+    updateCameraOrientation(); // Log the initial facing face
+
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+
+    function onCanvasMouseDown(event) {
+      // Prevent the browser's default context menu on right-click
+      event.preventDefault();
+
+      // Prevent starting a new animation while one is in progress
+      if (animationStateRef.current.isAnimating) return;
+
+      // Determine rotation direction: true for left-click, false for right-click
+      const isClockwise = event.button === 0;
+      
+      handleInteraction(event.clientX, event.clientY, isClockwise);
+    }
+
+    function onCanvasTouchStart(event) {
+      // Prevent scrolling or other default touch actions
+      if (event.touches.length !== 1) return;
+      event.preventDefault();
+      
+      if (animationStateRef.current.isAnimating) return;
+
+      const touch = event.touches[0];
+
+      // Double-tap detection
+      if (touchState.current.timeout) {
+        const dx = touch.clientX - touchState.current.lastTouch.x;
+        const dy = touch.clientY - touchState.current.lastTouch.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        // If the second tap is close to the first one
+        if (distance < 30) { 
+          clearTimeout(touchState.current.timeout);
+          touchState.current.timeout = null;
+          // This is a double-tap: rotate anti-clockwise
+          handleInteraction(touch.clientX, touch.clientY, false); 
+        }
+      } else { // This is the first tap (or a tap after the timeout)
+        touchState.current.lastTouch = { x: touch.clientX, y: touch.clientY };
+        // Wait to see if a second tap occurs
+        touchState.current.timeout = setTimeout(() => {
+          // Timeout expired: it's a single-tap, rotate clockwise
+          handleInteraction(touch.clientX, touch.clientY, true);
+          touchState.current.timeout = null;
+        }, 300);
+      }
+    }
+
+    function handleInteraction(x, y, isClockwise) {
+      // Calculate mouse/touch position in normalized device coordinates (-1 to +1)
+      const rect = mountElement.getBoundingClientRect();
+      mouse.x = ((x - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((y - rect.top) / rect.height) * 2 + 1;
+
+      // Update the picking ray with the camera and mouse/touch position
+      raycaster.setFromCamera(mouse, camera);
+
+      // Find all objects intersecting the picking ray
+      const intersects = raycaster.intersectObjects(piecesRef.current);
+
+      if (intersects.length > 0) {
+        const intersect = intersects[0];
+        
+        // The normal of the clicked face, transformed into world space
+        const worldNormal = intersect.face.normal.clone().applyQuaternion(intersect.object.quaternion).round();
+        const clickedFace = getBestMatchingFace(worldNormal);
+        
+        console.log(`Clicked on face: ${clickedFace}, Clockwise: ${isClockwise}`);
+        rotateCubeFace(clickedFace, isClockwise);
+      }
+    }
+
+    mountElement.addEventListener('mousedown', onCanvasMouseDown);
+    mountElement.addEventListener('touchstart', onCanvasTouchStart, { passive: false });
+    // Disable context menu on the canvas to allow for right-click interaction
+    mountElement.addEventListener('contextmenu', (event) => event.preventDefault());
+
     // controls.enableDamping = true;
 
     const resizeObserver = new ResizeObserver(() => {
@@ -406,6 +565,10 @@ export default function App() {
 
 
     return () => {
+      mountElement.removeEventListener('mousedown', onCanvasMouseDown);
+      mountElement.removeEventListener('touchstart', onCanvasTouchStart);
+      mountElement.removeEventListener('contextmenu', (event) => event.preventDefault());
+      controls.removeEventListener('change', updateCameraOrientation);
       resizeObserver.disconnect();
       renderer.dispose();
       if (typeof material !== 'undefined') 
@@ -428,19 +591,24 @@ export default function App() {
             <button>Solve</button>
             <button onClick={resetCube}>Reset</button>
           </div>
+          <div className="instructions">
+            <div><span className="control-label">Mouse:</span> Left/Right click a face to rotate.</div>
+            <div><span className="control-label">Touch:</span> Tap/Double-tap a face to rotate.</div>
+            <div><span className="control-label">Buttons:</span> Rotate faces from the current perspective.</div>
+          </div>
           <div className="rotation-buttons">
-            <button onClick={() => rotateCubeFace("F")}>F</button>
-            <button onClick={() => rotateCubeFace("F", false)}>F'</button>
-            <button onClick={() => rotateCubeFace("R")}>R</button>
-            <button onClick={() => rotateCubeFace("R", false)}>R'</button>
-            <button onClick={() => rotateCubeFace("L")}>L</button>
-            <button onClick={() => rotateCubeFace("L", false)}>L'</button>
-            <button onClick={() => rotateCubeFace("U")}>U</button>
-            <button onClick={() => rotateCubeFace("U", false)}>U'</button>
-            <button onClick={() => rotateCubeFace("D")}>D</button>
-            <button onClick={() => rotateCubeFace("D", false)}>D'</button>
-            <button onClick={() => rotateCubeFace("B")}>B</button>
-            <button onClick={() => rotateCubeFace("B", false)}>B'</button>
+            <button onClick={() => rotateCubeFace(orientationRef.current['F'])}>F</button>
+            <button onClick={() => rotateCubeFace(orientationRef.current['F'], false)}>F'</button>
+            <button onClick={() => rotateCubeFace(orientationRef.current['R'])}>R</button>
+            <button onClick={() => rotateCubeFace(orientationRef.current['R'], false)}>R'</button>
+            <button onClick={() => rotateCubeFace(orientationRef.current['L'])}>L</button>
+            <button onClick={() => rotateCubeFace(orientationRef.current['L'], false)}>L'</button>
+            <button onClick={() => rotateCubeFace(orientationRef.current['U'])}>U</button>
+            <button onClick={() => rotateCubeFace(orientationRef.current['U'], false)}>U'</button>
+            <button onClick={() => rotateCubeFace(orientationRef.current['D'])}>D</button>
+            <button onClick={() => rotateCubeFace(orientationRef.current['D'], false)}>D'</button>
+            <button onClick={() => rotateCubeFace(orientationRef.current['B'])}>B</button>
+            <button onClick={() => rotateCubeFace(orientationRef.current['B'], false)}>B'</button>
           </div>
         </div>
       </div>
