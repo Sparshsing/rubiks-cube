@@ -1,14 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useCallback } from "react";
 import * as THREE from "three";
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import './App.css'
 
-
-
-// function readInitialCube(){
-//   import jsonData from './data/sample.json' assert { type: 'json' };
-//   console.log(jsonData);
-// }
 
 import initial_cube_state from './cube.json' assert { type: 'json' };
 console.log(initial_cube_state['W']);
@@ -33,14 +27,14 @@ const POSITION_MAP = {
 }
 
 // define color orientations - depends on position
-const ORIENTATION_MAP = {
-  'G': [0, 0, 0],
-  'B': [0, Math.PI, 0],
-  'Y': [0, 0, Math.PI/2],
-  'W': [0, 0, -Math.PI/2],
-  'R': [0, -Math.PI/2, 0],
-  'O': [0, Math.PI/2, 0]
-}
+// const ORIENTATION_MAP = {
+//   'G': [0, 0, 0],
+//   'B': [0, Math.PI, 0],
+//   'Y': [0, 0, Math.PI/2],
+//   'W': [0, 0, -Math.PI/2],
+//   'R': [0, -Math.PI/2, 0],
+//   'O': [0, Math.PI/2, 0]
+// }
 
 // define colors
 const GREEN = 0x00ff00
@@ -106,10 +100,10 @@ function makeEdgePiece(frontFace, sideFace, frontColor, sideColor){
     if (POSITION_MAP[sideFace][i] == -1) sideColorIndex = i*2 + 1;
   }
 
-  console.log(`\nAdding edge {front_face: ${frontFace}, side_face: ${sideFace}, front_color: ${frontColor}, side_color: ${sideColor}}`)
-  console.log(`piece_position: ${piecePosition}`)
-  console.log(`front_color_index: ${frontColorIndex}`)
-  console.log(`side_color_index: ${sideColorIndex}`)
+  // console.log(`\nAdding edge {front_face: ${frontFace}, side_face: ${sideFace}, front_color: ${frontColor}, side_color: ${sideColor}}`)
+  // console.log(`piece_position: ${piecePosition}`)
+  // console.log(`front_color_index: ${frontColorIndex}`)
+  // console.log(`side_color_index: ${sideColorIndex}`)
 
   // const centerPieceMaterials = [faceColorMaterial, greyMaterial, greyMaterial, greyMaterial, greyMaterial, greyMaterial];
   const edgePieceMaterials = [greyMaterial, greyMaterial, greyMaterial, greyMaterial, greyMaterial, greyMaterial];
@@ -149,11 +143,11 @@ function makeCornerPiece(topFace, frontFace, rightFace, topColor, frontColor, ri
     if (POSITION_MAP[rightFace][i] == -1) rightColorIndex = i*2 + 1;
   }
 
-  console.log(`\nAdding corner {top_face: ${topFace}, front_face: ${frontFace}, side_face: ${rightFace}, top_color: ${topColor}, front_color: ${frontColor}, side_color: ${rightColor}}`)
-  console.log(`piece_position: ${piecePosition}`)
-  console.log(`top_color_index: ${topColorIndex}`)
-  console.log(`front_color_index: ${frontColorIndex}`)
-  console.log(`right_color_index: ${rightColorIndex}`)
+  // console.log(`\nAdding corner {top_face: ${topFace}, front_face: ${frontFace}, side_face: ${rightFace}, top_color: ${topColor}, front_color: ${frontColor}, side_color: ${rightColor}}`)
+  // console.log(`piece_position: ${piecePosition}`)
+  // console.log(`top_color_index: ${topColorIndex}`)
+  // console.log(`front_color_index: ${frontColorIndex}`)
+  // console.log(`right_color_index: ${rightColorIndex}`)
 
   const cornerPieceMaterials = [greyMaterial, greyMaterial, greyMaterial, greyMaterial, greyMaterial, greyMaterial];
   cornerPieceMaterials[topColorIndex] = topColorMaterial;
@@ -167,34 +161,53 @@ function makeCornerPiece(topFace, frontFace, rightFace, topColor, frontColor, ri
 }
 
 
-function makeCube(scene, cube_state){
-  // const cube = new THREE.Mesh(geometry, materials);
-  
-  const Cube = new THREE.Object3D();
-  scene.add(Cube)
+function initializeCube(cube){
+  const pieces = [];
+  const addedPieces = new Set();
 
-  for (let face_color in cube_state){
-    let centerPiece = makeCenterPiece(face_color);
-    Cube.add(centerPiece);
+  for (let face_color in initial_cube_state){
+    
+    // add center pieces
+    const centerPiece = makeCenterPiece(face_color);
+    cube.add(centerPiece);
+    pieces.push(centerPiece);
+
+    // add edge pieces
+    for (let neighbour_faces in initial_cube_state[face_color]){
+      if (neighbour_faces.length == 1){
+        const neighbour_color = neighbour_faces[0]
+        if (addedPieces.has(face_color + neighbour_color)) continue;
+        const edgePiece = makeEdgePiece(face_color, neighbour_color, initial_cube_state[face_color][neighbour_color], initial_cube_state[neighbour_color][face_color]);
+        cube.add(edgePiece);
+        pieces.push(edgePiece);
+
+        // prevent edge piece adding twice for the two faces
+        addedPieces.add(face_color + neighbour_color)
+        addedPieces.add(neighbour_color + face_color)
+      }
+    }
+
+    // add corner pieces
+    for (let neighbour_faces in initial_cube_state[face_color]){
+      if (neighbour_faces.length == 2){
+        const frontColor = neighbour_faces[0]
+        const rightColor = neighbour_faces[1]
+        if (addedPieces.has(face_color + frontColor + rightColor)) continue;
+        const cornerPiece = makeCornerPiece(face_color, frontColor, rightColor, initial_cube_state[face_color][neighbour_faces], initial_cube_state[frontColor][rightColor + face_color], initial_cube_state[rightColor][face_color + frontColor]);
+        cube.add(cornerPiece);
+        pieces.push(cornerPiece);
+
+        // prevent corner piece adding thrice for the three faces
+        addedPieces.add(face_color + frontColor + rightColor)
+        addedPieces.add(frontColor + rightColor + face_color)
+        addedPieces.add(rightColor + face_color + frontColor)
+      }
+    }
   }
+
+  return pieces;
 }
 
-function rotateFace(pieces, point, axis){
-  const angle = Math.PI / 2; // 45 degrees
-
-  for (let piece of pieces){
-    // Move object relative to point
-    piece.position.sub(point);
-
-    // Apply rotation
-    piece.position.applyAxisAngle(axis, angle);
-
-    // Move it back
-    piece.position.add(point);
-    piece.rotation.z += angle;
-  }
-  
-}
 
 function rotateAroundWorldPoint(obj, point, axis, angle) {
   // Convert object position to world space
@@ -216,6 +229,78 @@ function rotateAroundWorldPoint(obj, point, axis, angle) {
 
 export default function App() {
   const mountRef = useRef(null);
+  const piecesRef = useRef([]);
+  const animationStateRef = useRef({ isAnimating: false });
+  const cubeRef = useRef(null);
+  const controlsRef = useRef(null);
+
+  const resetCube = useCallback(() => {
+    if (!cubeRef.current) return;
+
+    // Clear existing pieces from the cube object
+    cubeRef.current.clear();
+    
+    // Re-initialize the cube with a fresh set of pieces
+    const newPieces = initializeCube(cubeRef.current);
+    piecesRef.current = newPieces;
+
+    // Reset the camera position and zoom
+    if (controlsRef.current) {
+      controlsRef.current.reset();
+    }
+    console.log("Cube and camera have been reset.");
+  }, []);
+
+  const rotateCubeFace = useCallback((face, isClockwise = true) => {
+    if (animationStateRef.current.isAnimating) return;
+
+    const pieces = piecesRef.current;
+    const direction = isClockwise ? -1 : 1; // mathematical clockwise if different than visual clockwise
+    const targetAngle = direction * (Math.PI / 2);
+
+    let axis;
+    const point = new THREE.Vector3(0, 0, 0);
+    let piecesToAnimate;
+
+    switch (face) {
+      case 'F':
+        axis = new THREE.Vector3(0, 0, 1);
+        piecesToAnimate = pieces.filter(p => Math.round(p.position.z) === 1);
+        break;
+      case 'B':
+        axis = new THREE.Vector3(0, 0, -1);
+        piecesToAnimate = pieces.filter(p => Math.round(p.position.z) === -1);
+        break;
+      case 'U':
+        axis = new THREE.Vector3(0, 1, 0);
+        piecesToAnimate = pieces.filter(p => Math.round(p.position.y) === 1);
+        break;
+      case 'D':
+        axis = new THREE.Vector3(0, -1, 0);
+        piecesToAnimate = pieces.filter(p => Math.round(p.position.y) === -1);
+        break;
+      case 'R':
+        axis = new THREE.Vector3(1, 0, 0);
+        piecesToAnimate = pieces.filter(p => Math.round(p.position.x) === 1);
+        break;
+      case 'L':
+        axis = new THREE.Vector3(-1, 0, 0);
+        piecesToAnimate = pieces.filter(p => Math.round(p.position.x) === -1);
+        break;
+      default:
+        return;
+    }
+
+    animationStateRef.current = {
+      isAnimating: true,
+      piecesToAnimate,
+      axis,
+      point,
+      rotationProgress: 0,
+      rotationTarget: Math.PI / 2,
+      speed: targetAngle / 30, // Complete rotation in 30 frames
+    };
+  }, []);
 
   useEffect(() => {
     const mountElement = mountRef.current;
@@ -235,165 +320,36 @@ export default function App() {
     mountElement.appendChild(renderer.domElement);
 
     // add light to scene
-    const color = 0xFFFF00;
-    const intensity = 3;
+    // const color = 0xFFFF00;
+    // const intensity = 3;
     
+    // const light2 = new THREE.DirectionalLight(0xFFFFFF, 1)
     // const light = new THREE.SpotLight(color, 5);
     // light.position.set(0, 0, 0);
     // scene.add(light);
 
-    // const light2 = new THREE.DirectionalLight(0xFFFFFF, 1);
-    // light2.position.set(4, 4, 4);
-    // scene.add(light2);
-    
-
-    // const light3 = new THREE.DirectionalLight(color, intensity);
-    // light3.position.set(4, -4, -4);
-    // scene.add(light3);
-
-    // const light4 = new THREE.DirectionalLight(color, intensity);
-    // light4.position.set(-1, -2, -4);
-    // scene.add(light4);
-
-    const geometry = new THREE.BoxGeometry(1, 1, 1);
     // const material = new THREE.MeshNormalMaterial();
-    // const material = new THREE.MeshBasicMaterial( { color: 0x00ff00 } );
-    
-    // material with shades
-    // const material = new THREE.MeshPhongMaterial({color: 0x44aa88});
 
-    // const cube = new THREE.Mesh(geometry, material);
-
-    // const materials = [
-    //   new THREE.MeshBasicMaterial({ color: 0x00ff00 }), // +x -> green
-    //   new THREE.MeshBasicMaterial({ color: 0x0000ff }), // -x -> blue
-    //   new THREE.MeshBasicMaterial({ color: 0xffff00 }), // +y -> yellow
-    //   new THREE.MeshBasicMaterial({ color: 0xfffff0 }), // -y -> white
-    //   new THREE.MeshBasicMaterial({ color: 0xff0000 }), // +z -> red
-    //   new THREE.MeshBasicMaterial({ color: 0xffa500 }), // -z -> orange
-    // ];
-    
-    // const cube = new THREE.Mesh(geometry, materials);
-    
     // const axes = new THREE.AxesHelper();
     // axes.material.depthTest = false;
     // axes.renderOrder = 1;
     // cube.add(axes);
 
-    // scene.add(cube);
-
-    // makeCube(scene);
-
     const cube = new THREE.Object3D();
+    cubeRef.current = cube;
     scene.add(cube)
 
-    const pieces = [];
-    const seen = new Set();
-    for (let face_color in initial_cube_state){
-      const centerPiece = makeCenterPiece(face_color);
-      cube.add(centerPiece);
-      pieces.push(centerPiece);
+    console.log('cube children before')
+    console.log(cube.children)
 
-      // add edges
-      for (let neighbour_faces in initial_cube_state[face_color]){
-        if (neighbour_faces.length == 1){
-          const neighbour_color = neighbour_faces[0]
-          if (seen.has(face_color + neighbour_color)) continue;
-          const edgePiece = makeEdgePiece(face_color, neighbour_color, initial_cube_state[face_color][neighbour_color], initial_cube_state[neighbour_color][face_color]);
-          cube.add(edgePiece);
-          pieces.push(edgePiece);
+    const pieces = initializeCube(cube);
 
-          // prevent edge piece adding twice for the two faces
-          seen.add(face_color + neighbour_color)
-          seen.add(neighbour_color + face_color)
-        }
-      }
+    console.log('cube children after')
+    console.log(cube.children)
 
-      // add corners
-      for (let neighbour_faces in initial_cube_state[face_color]){
-        if (neighbour_faces.length == 2){
-          const frontColor = neighbour_faces[0]
-          const rightColor = neighbour_faces[1]
-          if (seen.has(face_color + frontColor + rightColor)) continue;
-          const cornerPiece = makeCornerPiece(face_color, frontColor, rightColor, initial_cube_state[face_color][neighbour_faces], initial_cube_state[frontColor][rightColor + face_color], initial_cube_state[rightColor][face_color + frontColor]);
-          cube.add(cornerPiece);
-          pieces.push(cornerPiece);
+    console.log("Cube Initialized");
 
-          // prevent corner piece adding thrice for the three faces
-          seen.add(face_color + frontColor + rightColor)
-          seen.add(frontColor + rightColor + face_color)
-          seen.add(rightColor + face_color + frontColor)
-        }
-      }
-    }
-
-    
-
-    console.log('piece count', pieces.length)
-    console.log(pieces[2], pieces[2].getWorldPosition(new THREE.Vector3))
-
-    // console.log('front_pieces', pieces.filter(piece => piece.position.z === 1).map(x => [x.name, x.position, x.rotation]))
-
-    const front_pieces = pieces.filter(piece => piece.position.z === 1);
-    const top_pieces = pieces.filter(piece => piece.position.y === 1);
-    const right_pieces = pieces.filter(piece => piece.position.x === 1);
-
-    let axis = new THREE.Vector3(...POSITION_RED); //
-    let point = new THREE.Vector3(...POSITION_RED); // Origin of rotation
-    console.log('rotating face', pieces.filter(piece => piece.position.z === 1))
-    // rotateFace(pieces.filter(piece => piece.position.z === 1), point, axis)
-    for(let piece of pieces.filter(piece => Math.round(piece.position.z*100) === 100)){
-      rotateAroundWorldPoint(piece, point, axis, Math.PI/2)
-    }
-    
-
-    console.log('front_pieces after', front_pieces.map(x => [x.name, x.getWorldPosition(new THREE.Vector3), x.position, x.rotation]))
-
-    // cube.rotation.z = Math.PI/2;
-
-    axis = new THREE.Vector3(...POSITION_GREEN); //
-    point = new THREE.Vector3(...POSITION_GREEN); // Origin of rotation
-    // rotateFace(pieces.filter(piece => piece.position.z === 1), point, axis)
-    for(let piece of pieces.filter(piece => Math.round(piece.position.x*100) === 100)){
-      rotateAroundWorldPoint(piece, point, axis, Math.PI/2)
-    }
-
-    // console.log('front_pieces after', front_pieces.map(x => [x.name, x.getWorldPosition(new THREE.Vector3), x.position, x.rotation]))
-
-    // axis = new THREE.Vector3(...POSITION_GREEN); //
-    // point = new THREE.Vector3(...POSITION_GREEN); // Origin of rotation
-    // console.log('rotating face', pieces.map(p => [p.name, p.position.x, p.position.y, p.position.z]))
-    // rotateFace(pieces.filter(piece => Math.round(piece.position.x*100) === 100), point, axis)
-
-    
-
-    // cube.remove(...front_pieces)
-
-    // const rotationFace = new THREE.Object3D()
-    // rotationFace.add(...front_pieces)
-    // scene.add(rotationFace)
-
-    // rotationFace.rotation.z += Math.PI/2;
-
-    // console.log('front_pieces after', front_pieces.map(x => [x.name, x.getWorldPosition(new THREE.Vector3), x.rotation]))
-    // rotationFace.remove(...front_pieces)
-    // cube.add(...front_pieces)
-    // console.log('front_pieces after2', front_pieces.map(x => [x.name, x.getWorldPosition(new THREE.Vector3), x.rotation]))
-    // rotationFace.rotation.z += Math.PI/2;
-
-    // rotationFace.remove(...front_pieces)
-    // console.log("top pieces", top_pieces.map(x => [x.name, x.position, x.getWorldPosition(new THREE.Vector3), x.rotation]))
-    // rotationFace.add(...top_pieces)
-
-    // console.log('top_pieces', top_pieces.map(x => x.position))
-
-
-    // scene.remove(rotationFace)
-    // cube.remove(...top_pieces)
-    // const rotationFace2 = new THREE.Object3D()
-    // rotationFace2.add(...top_pieces)
-    // scene.add(rotationFace2)
-    // rotationFace2.rotation.y += Math.PI/2;
+    piecesRef.current = pieces;
 
     // fix camera at diagonal of Top, Front and Right Faces
     camera.position.x = 2;
@@ -401,45 +357,57 @@ export default function App() {
     camera.position.z = 4;
     camera.lookAt(0, 0, 0);
 
-    let counterNinetyDegree = 0
-
     function animate() {
+      const animState = animationStateRef.current;
 
-      // for(let piece of pieces.filter(piece => Math.round(piece.position.x*100) === 100)){
-      //   rotateAroundWorldPoint(piece, point, axis, Math.PI/150)
-      // }
-      // cube.rotation.x += 0.01;
-      // cube.rotation.y += 0.01;
-      // rotationFace.rotation.z += 0.01;
-      // front_pieces.forEach(piece => piece.rotation.z += 0.01);
-      // front_pieces.forEach(piece => piece.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), 0.01));
-      // rotateFace(front_pieces)
-      
-      // if (Math.round(front_pieces[0].rotation.z*100) % Math.round(Math.PI/2*100) == 0) console.log("Completed 1 cycle", front_pieces[0].rotation);
-      // if (front_pieces[0].rotation.z == 1.0) console.log("Completed 1 cycle");
-      // if (counterNinetyDegree == 10) console.log("Completed 1 cycle", front_pieces[0].rotation);
-      counterNinetyDegree += 1;
+      if (animState.isAnimating) {
+        const angleThisFrame = animState.speed;
+        let rotationCompleted = false;
+
+        // Check if we will overshoot the target angle
+        if (animState.rotationProgress + Math.abs(angleThisFrame) >= animState.rotationTarget) {
+          const remainingAngle = (animState.rotationTarget - animState.rotationProgress) * Math.sign(angleThisFrame);
+          for (const piece of animState.piecesToAnimate) {
+            rotateAroundWorldPoint(piece, animState.point, animState.axis, remainingAngle);
+          }
+          rotationCompleted = true;
+        } else {
+          // Continue the animation
+          for (const piece of animState.piecesToAnimate) {
+            rotateAroundWorldPoint(piece, animState.point, animState.axis, angleThisFrame);
+          }
+          animState.rotationProgress += Math.abs(angleThisFrame);
+        }
+
+        if (rotationCompleted) {
+          // Snap pieces to the nearest whole number position to avoid floating point errors
+          animState.piecesToAnimate.forEach(piece => {
+            piece.position.round();
+          });
+          animState.isAnimating = false;
+        }
+      }
 
       renderer.render( scene, camera );
     }
     renderer.setAnimationLoop( animate );
 
     const controls = new OrbitControls( camera, renderer.domElement );
+    controlsRef.current = controls;
     // controls.enableDamping = true;
 
-    const handleResize = () => {
+    const resizeObserver = new ResizeObserver(() => {
       const { clientWidth, clientHeight } = mountElement;
       camera.aspect = clientWidth / clientHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(clientWidth, clientHeight);
-    };
-    window.addEventListener('resize', handleResize);
+    });
+    resizeObserver.observe(mountElement);
 
 
     return () => {
-      window.removeEventListener('resize', handleResize);
+      resizeObserver.disconnect();
       renderer.dispose();
-      geometry.dispose();
       if (typeof material !== 'undefined') 
         material.dispose();
       if (typeof materials !== 'undefined')
@@ -450,5 +418,32 @@ export default function App() {
     };
   }, []);
 
-  return <><div ref={mountRef} style={{ width: '100%', height: '100%' }} /></>;
+  return (
+    <div className="app-container">
+      <h1 className="title">Rubiks Cube Simulator</h1>
+      <div className="main-content">
+        <div ref={mountRef} className="cube-container" />
+        <div className="control-panel">
+          <div className="action-buttons">
+            <button>Solve</button>
+            <button onClick={resetCube}>Reset</button>
+          </div>
+          <div className="rotation-buttons">
+            <button onClick={() => rotateCubeFace("F")}>F</button>
+            <button onClick={() => rotateCubeFace("F", false)}>F'</button>
+            <button onClick={() => rotateCubeFace("R")}>R</button>
+            <button onClick={() => rotateCubeFace("R", false)}>R'</button>
+            <button onClick={() => rotateCubeFace("L")}>L</button>
+            <button onClick={() => rotateCubeFace("L", false)}>L'</button>
+            <button onClick={() => rotateCubeFace("U")}>U</button>
+            <button onClick={() => rotateCubeFace("U", false)}>U'</button>
+            <button onClick={() => rotateCubeFace("D")}>D</button>
+            <button onClick={() => rotateCubeFace("D", false)}>D'</button>
+            <button onClick={() => rotateCubeFace("B")}>B</button>
+            <button onClick={() => rotateCubeFace("B", false)}>B'</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
