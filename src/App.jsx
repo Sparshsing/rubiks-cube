@@ -36,6 +36,17 @@ const faceNormals = {
 };
 
 
+// Local normals for BoxGeometry material index order: +x, -x, +y, -y, +z, -z
+const LOCAL_NORMALS = [
+  new THREE.Vector3(1, 0, 0),
+  new THREE.Vector3(-1, 0, 0),
+  new THREE.Vector3(0, 1, 0),
+  new THREE.Vector3(0, -1, 0),
+  new THREE.Vector3(0, 0, 1),
+  new THREE.Vector3(0, 0, -1)
+];
+
+
 const OPPOSITE_FACES = {
   'G': 'B', 
   'B': 'G',
@@ -98,6 +109,10 @@ function makeCenterPiece(faceColor){
   // centerPieceMesh.rotation.set(...ORIENTATION_MAP[face_color]);
   // centerPieceMesh.rotation.setFromQuaternion(new THREE.Quaternion(0, 0, 0.7071068, 0.7071068));
   centerPieceMesh.name = faceColor;
+  centerPieceMesh.userData.type = 'center';
+  centerPieceMesh.userData.stickers = [
+    { color: faceColor, localNormal: LOCAL_NORMALS[faceColorIndex].clone() }
+  ];
   return centerPieceMesh;
 }
 
@@ -132,6 +147,11 @@ function makeEdgePiece(frontFace, sideFace, frontColor, sideColor){
   const edgePieceMesh = new THREE.Mesh(pieceGeometry, edgePieceMaterials);
   edgePieceMesh.position.set(...piecePosition);
   edgePieceMesh.name = frontColor + sideColor
+  edgePieceMesh.userData.type = 'edge';
+  edgePieceMesh.userData.stickers = [
+    { color: frontColor, localNormal: LOCAL_NORMALS[frontColorIndex].clone() },
+    { color: sideColor, localNormal: LOCAL_NORMALS[sideColorIndex].clone() },
+  ];
   return edgePieceMesh;
 }
 
@@ -176,6 +196,12 @@ function makeCornerPiece(topFace, frontFace, rightFace, topColor, frontColor, ri
   const cornerPieceMesh = new THREE.Mesh(pieceGeometry, cornerPieceMaterials);
   cornerPieceMesh.position.set(...piecePosition);
   cornerPieceMesh.name = topFace + frontFace + rightFace
+  cornerPieceMesh.userData.type = 'corner';
+  cornerPieceMesh.userData.stickers = [
+    { color: topColor, localNormal: LOCAL_NORMALS[topColorIndex].clone() },
+    { color: frontColor, localNormal: LOCAL_NORMALS[frontColorIndex].clone() },
+    { color: rightColor, localNormal: LOCAL_NORMALS[rightColorIndex].clone() },
+  ];
   return cornerPieceMesh;
 }
 
@@ -261,6 +287,91 @@ function getBestMatchingFace(targetVector) {
 }
 
 
+// Determine clockwise neighbor cycle [right, up, left, down] for a given center face
+function getFaceClockwiseNeighbors(centerFace) {
+  const N = faceNormals[centerFace];
+  if (!N) return [];
+  const upRef = Math.abs(N.y) > 0.99 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+  const rightVec = new THREE.Vector3().crossVectors(upRef, N).normalize();
+  const upVec = new THREE.Vector3().crossVectors(N, rightVec).normalize();
+  const rightFace = getBestMatchingFace(rightVec);
+  const upFace = getBestMatchingFace(upVec);
+  const leftFace = getBestMatchingFace(rightVec.clone().negate());
+  const downFace = getBestMatchingFace(upVec.clone().negate());
+  return [rightFace, upFace, leftFace, downFace];
+}
+
+// Order the two neighbor faces to the clockwise-adjacent order around the center face
+function makeCornerKey(centerFace, neighborFaceA, neighborFaceB) {
+  const cycle = getFaceClockwiseNeighbors(centerFace);
+  const ia = cycle.indexOf(neighborFaceA);
+  const ib = cycle.indexOf(neighborFaceB);
+  if (ia === -1 || ib === -1) return neighborFaceA + neighborFaceB;
+  const dCW = (ib - ia + 4) % 4; // clockwise distance from A to B in [right, up, left, down]
+  if (dCW === 1) return neighborFaceA + neighborFaceB;
+  if (dCW === 3) return neighborFaceB + neighborFaceA;
+  // Opposites (should not occur for corners); fallback deterministic
+  return neighborFaceA < neighborFaceB ? neighborFaceA + neighborFaceB : neighborFaceB + neighborFaceA;
+}
+
+
+function buildCubeStateFromPieces(pieces) {
+  const state = {};
+
+  const ensureFace = (face) => {
+    if (!state[face]) state[face] = {};
+  };
+
+  for (const piece of pieces) {
+    if (!piece.userData || !piece.userData.stickers) continue;
+
+    const worldQuat = new THREE.Quaternion();
+    piece.getWorldQuaternion(worldQuat);
+
+    const stickerFacing = piece.userData.stickers.map((s) => {
+      const worldNormal = s.localNormal.clone().applyQuaternion(worldQuat);
+      const face = getBestMatchingFace(worldNormal);
+      return { face, color: s.color };
+    });
+
+    if (piece.userData.type === 'center') {
+      // Only to ensure face bucket exists
+      ensureFace(stickerFacing[0].face);
+      continue;
+    }
+
+    if (piece.userData.type === 'edge') {
+      if (stickerFacing.length !== 2) continue;
+      const [a, b] = stickerFacing;
+      // For face a, neighbor is b.face with color a.color
+      ensureFace(a.face);
+      state[a.face][b.face] = a.color;
+      // For face b, neighbor is a.face with color b.color
+      ensureFace(b.face);
+      state[b.face][a.face] = b.color;
+      continue;
+    }
+
+    if (piece.userData.type === 'corner') {
+      if (stickerFacing.length !== 3) continue;
+      const [a, b, c] = stickerFacing;
+      // For each face, key is ordered based on T-F-R convention per center face
+      ensureFace(a.face);
+      state[a.face][makeCornerKey(a.face, b.face, c.face)] = a.color;
+
+      ensureFace(b.face);
+      state[b.face][makeCornerKey(b.face, a.face, c.face)] = b.color;
+
+      ensureFace(c.face);
+      state[c.face][makeCornerKey(c.face, a.face, b.face)] = c.color;
+      continue;
+    }
+  }
+
+  return state;
+}
+
+
 export default function App() {
   const mountRef = useRef(null);
   const piecesRef = useRef([]);
@@ -313,6 +424,9 @@ export default function App() {
     console.log("Rotating pieces on face:", face);
     console.log("Axis:", axis);
     console.log("Pieces:", piecesToAnimate.map(p => [p.name, p.position.x, p.position.y, p.position.z]));
+    console.log("piece rotations:", piecesToAnimate.map(p => [p.name, p.rotation.x, p.rotation.y, p.rotation.z]));
+    console.log("piece:", piecesToAnimate);
+
 
     animationStateRef.current = {
       isAnimating: true,
@@ -588,7 +702,13 @@ export default function App() {
         <div ref={mountRef} className="cube-container" />
         <div className="control-panel">
           <div className="action-buttons">
-            <button>Solve</button>
+            <button onClick={() => {
+              const state = buildCubeStateFromPieces(piecesRef.current);
+              console.log('Current cube state:', state);
+              try {
+                console.log(JSON.stringify(state, null, 2));
+              } catch {}
+            }}>Solve</button>
             <button onClick={resetCube}>Reset</button>
           </div>
           <div className="instructions">
