@@ -380,6 +380,7 @@ export default function App() {
   const controlsRef = useRef(null);
   const orientationRef = useRef({});
   const touchState = useRef({ timeout: null, lastTouch: { x: 0, y: 0 } });
+  const isShufflingRef = useRef(false);
 
   const resetCube = useCallback(() => {
     if (!cubeRef.current) return;
@@ -438,6 +439,41 @@ export default function App() {
       speed: targetAngle / 30, // Complete rotation in 30 frames
     };
   }, []);
+
+  const shuffleCube = useCallback(async () => {
+    if (isShufflingRef.current) return;
+    isShufflingRef.current = true;
+
+    const ABS_FACES = ['G', 'B', 'Y', 'W', 'R', 'O'];
+    const NUM_MOVES = 20;
+
+    const moves = [];
+    let lastFace = null;
+    for (let i = 0; i < NUM_MOVES; i++) {
+      let face = ABS_FACES[Math.floor(Math.random() * ABS_FACES.length)];
+      while (face === lastFace) {
+        face = ABS_FACES[Math.floor(Math.random() * ABS_FACES.length)];
+      }
+      lastFace = face;
+      const isPrime = Math.random() < 0.5;
+      moves.push({ face, isClockwise: !isPrime });
+    }
+
+    const waitForAnimationDone = () => new Promise((resolve) => {
+      const poll = () => {
+        if (!animationStateRef.current.isAnimating) return resolve();
+        requestAnimationFrame(poll);
+      };
+      poll();
+    });
+
+    for (const move of moves) {
+      rotateCubeFace(move.face, move.isClockwise);
+      await waitForAnimationDone();
+    }
+
+    isShufflingRef.current = false;
+  }, [rotateCubeFace]);
 
   useEffect(() => {
     const mountElement = mountRef.current;
@@ -697,7 +733,7 @@ export default function App() {
 
   return (
     <div className="app-container">
-      <h1 className="title">Rubiks Cube Simulator</h1>
+      <h1 className="title">Rubiks Cube</h1>
       <div className="main-content">
         <div ref={mountRef} className="cube-container" />
         <div className="control-panel">
@@ -705,10 +741,9 @@ export default function App() {
             <button onClick={() => {
               const state = buildCubeStateFromPieces(piecesRef.current);
               console.log('Current cube state:', state);
-              try {
-                console.log(JSON.stringify(state, null, 2));
-              } catch {}
+              try { console.log(JSON.stringify(state, null, 2)); } catch {}
             }}>Solve</button>
+            <button onClick={shuffleCube}>Shuffle</button>
             <button onClick={resetCube}>Reset</button>
           </div>
           <div className="instructions">
