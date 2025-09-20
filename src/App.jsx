@@ -438,7 +438,7 @@ export default function App() {
     
     const piecesToAnimate = pieces.filter(p => p.position.dot(axis) > 0.5);
 
-    console.log("Rotating pieces on face:", face);
+    console.log("Rotating pieces on face:", face, isClockwise ? "1": "-1");
     // console.log("Axis:", axis);
     // console.log("Pieces:", piecesToAnimate.map(p => [p.name, p.position.x, p.position.y, p.position.z]));
     // console.log("piece rotations:", piecesToAnimate.map(p => [p.name, p.rotation.x, p.rotation.y, p.rotation.z]));
@@ -530,10 +530,10 @@ export default function App() {
 
   const handleShuffle = useCallback(async () => {
     stopPlaybackSession();
-    // await shuffleCube();
-    console.log("cube state");
+    await shuffleCube();
+    console.log("cube state:");
     const state = buildCubeStateFromPieces(piecesRef.current);
-    let jsonString = JSON.stringify(state);
+    let jsonString = JSON.stringify(state, null, 2);
     console.log(jsonString);
   }, [shuffleCube, stopPlaybackSession]);
 

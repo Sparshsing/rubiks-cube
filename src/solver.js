@@ -209,6 +209,7 @@ export class Solver {
   constructor(cube) { this.cube = cube; }
 
   make_cross(bottom) {
+    console.log("Making first layer Cross");
     const top = OPPOSITES[bottom];
     const topTriplets = getClockwiseTripletsForFace(top);
     let correctlyPlaced = 0;
@@ -284,7 +285,7 @@ export class Solver {
 
     // Complete bottom color cross
     for (const [t, f, r] of topTriplets) {
-      while (this.cube.cube[f][top] !== f) {
+      while (!(this.cube.cube[f][top] === f && this.cube.cube[top][f] === bottom)) {
         this.cube.rotate(top, Direction.CLOCKWISE);
       }
       this.cube.rotate(f, Direction.CLOCKWISE);
@@ -293,6 +294,10 @@ export class Solver {
   }
 
   solve_first_layer(color) {
+    console.log("solving first layer", color);
+    const cubeJson = JSON.stringify(this.cube.cube, null, 2);
+    console.log(cubeJson);
+
     this.make_cross(color);
     const top = color;
     const bottom = OPPOSITES[top];
@@ -304,8 +309,8 @@ export class Solver {
       if (ct === top && cf === f && cr === r) continue;
 
       const required = [t, f, r];
-      const others = topTriplets.filter((x) => x !== triplet);
-      for (const other of others) {
+      // check if required colors are on some corner on top layer
+      for (const other of topTriplets) {
         const [ot, of, orr] = other;
         const colors = this.cube.get_corner_colors(ot, of, orr);
         const setEq = (a,b)=>a.length===b.length && a.every(x=>b.includes(x));
@@ -350,20 +355,53 @@ export class Solver {
         throw new Error(`Unexpected position of top color ${t},${f},${r}`);
       }
     }
+
+    // verify first layer is completed
+    for (const triplet of topTriplets) {
+        const [t, f, r] = triplet;
+        if (this.cube.cube[f][t] != f || this.cube.cube[t][f] != t)
+          throw new Error(`Invalid First Layer. Edge ${t},${f} is not correctly placed`);
+        if (this.cube.cube[f][makeCornerKey(f, r, t)] != f || this.cube.cube[t][makeCornerKey(t, f, r)] != t || this.cube.cube[r][makeCornerKey(r, t, f)] != r)
+          throw new Error(`Invalid First Layer. Corner ${t},${f},${r} is not correctly oriented`);
+    }
+            
   }
 
   solve_second_layer(top) {
+    console.log("solving second layer", top);
+    const cubeJson = JSON.stringify(this.cube.cube, null, 2);
+    console.log(cubeJson);
+
     const bottom = OPPOSITES[top];
     const topTriplets = getClockwiseTripletsForFace(top);
+    let iteration = 0;
     while (true) {
+      iteration += 1
+      if (iteration > 8)
+          throw new Error("Error in Layer 2, iterations exceeded");
+      
       for (const triplet of topTriplets) {
         const [t, f, r] = triplet;
         const l = OPPOSITES[r];
+        const back = OPPOSITES[f];
+        let rotations_needed = 0
         let found = false;
-        for (let i = 0; i < 4; i++) {
-          if (this.cube.cube[f][top] === f && this.cube.cube[top][f] !== top) { found = true; break; }
-          this.cube.rotate(top, Direction.CLOCKWISE);
+        for (const neighbour of [f, r, back, l]) {
+          if (this.cube.cube[neighbour][top] == f && this.cube.cube[top][neighbour] != top) {
+            found = true;
+            break;
+          }
+          rotations_needed += 1;
         }
+        
+        if (rotations_needed == 4)
+            rotations_needed = 0;
+
+        while (rotations_needed > 0) {
+          this.cube.rotate(top, Direction.CLOCKWISE);
+          rotations_needed -= 1;
+        }
+        
         let move = null; // 'left' | 'right'
         if (found) {
           if (this.cube.cube[top][f] === l) move = 'left';
@@ -415,6 +453,10 @@ export class Solver {
   }
 
   make_third_layer_cross(top) {
+    console.log("solving third layer cross ", top);
+    const cubeJson = JSON.stringify(this.cube.cube, null, 2);
+    console.log(cubeJson);
+
     const topTriplets = getClockwiseTripletsForFace(top);
     let checkCross = false;
     while (!checkCross) {
@@ -442,6 +484,10 @@ export class Solver {
   }
 
   position_third_layer_corners(top) {
+    console.log("positioning third layer corners ", top);
+    const cubeJson = JSON.stringify(this.cube.cube, null, 2);
+    console.log(cubeJson);
+
     const topTriplets = getClockwiseTripletsForFace(top);
     while (true) {
       const matrix0 = this.cube.get_face_matrix(top, topTriplets[0][1]);
@@ -473,6 +519,10 @@ export class Solver {
   }
 
   orient_third_layer_corners(top) {
+    console.log("Orienting third layer corners ", top);
+    const cubeJson = JSON.stringify(this.cube.cube, null, 2);
+    console.log(cubeJson);
+
     const topTriplets = getClockwiseTripletsForFace(top);
     while (true) {
       const correct = new Map();
@@ -523,6 +573,10 @@ export class Solver {
   }
 
   fix_third_layer_edges(top) {
+    console.log("Fixing Edges of third layer", top);
+    const cubeJson = JSON.stringify(this.cube.cube, null, 2);
+    console.log(cubeJson);
+
     const topTriplets = getClockwiseTripletsForFace(top);
     while (true) {
       let correctCount = 0;
