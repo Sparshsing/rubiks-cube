@@ -12,6 +12,15 @@ export const OPPOSITES = {
   'R': 'O', 'O': 'R',
 };
 
+const COLOR_NAMES = {
+  'W': 'White',
+  'Y': 'Yellow',
+  'B': 'Blue',
+  'G': 'Green',
+  'R': 'Red',
+  'O': 'Orange',
+};
+
 // Triplets (top, front, right) define relative orientation around a top face
 const TRIPLETS = [];
 
@@ -154,6 +163,7 @@ export class Cube {
       }
     }
     this.moves = [];
+    this.messages = [];
   }
 
   get_corner_colors(top, front, right) {
@@ -607,11 +617,18 @@ export class Solver {
 
   solve_cube(top) {
     const bottom = OPPOSITES[top];
+    // Phase messages are indexed by the current move count so they display before the next move
+    this.cube.messages.push({ index: this.cube.moves.length, text: `Solving first layer (${COLOR_NAMES[bottom] || bottom})` });
     this.solve_first_layer(bottom);
+    this.cube.messages.push({ index: this.cube.moves.length, text: `Solving second layer` });
     this.solve_second_layer(top);
+    this.cube.messages.push({ index: this.cube.moves.length, text: `Forming third layer cross (${COLOR_NAMES[top] || top})` });
     this.make_third_layer_cross(top);
+    this.cube.messages.push({ index: this.cube.moves.length, text: `Positioning third layer corners` });
     this.position_third_layer_corners(top);
+    this.cube.messages.push({ index: this.cube.moves.length, text: `Orienting third layer corners` });
     this.orient_third_layer_corners(top);
+    this.cube.messages.push({ index: this.cube.moves.length, text: `Fixing third layer edges` });
     this.fix_third_layer_edges(top);
   }
 }
@@ -623,7 +640,7 @@ export function solveFromState(appState, topFace = 'Y') {
   const cube = new Cube(state);
   const solver = new Solver(cube);
   solver.solve_cube(topFace);
-  return cube.moves; // Array of [face, dir]
+  return { moves: cube.moves, messages: cube.messages }; // moves: Array<[face, dir]>, messages: Array<{index, text}>
 }
 
 

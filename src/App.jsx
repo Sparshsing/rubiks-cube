@@ -386,12 +386,14 @@ export default function App() {
     active: false,
     playing: false,
     moves: [],
+    messages: [],
     currentIndex: -1, // index of last-applied move
     goToStart: false,
     goToEnd: false,
     queuedStep: null, // 'next' | 'prev' | null
   });
   const [playbackUI, setPlaybackUI] = useState({ active: false, playing: false, currentIndex: -1, total: 0 });
+  const [statusMessage, setStatusMessage] = useState('');
 
   const syncPlaybackUI = useCallback(() => {
     const p = playbackRef.current;
@@ -509,23 +511,29 @@ export default function App() {
     if (animationStateRef.current.isAnimating) return;
     const state = buildCubeStateFromPieces(piecesRef.current);
     // Choose top face color for solver (keep consistent with Python: 'Y')
-    const rawMoves = solveFromState(state, 'Y'); // returns Array<[face, dir]>
-    const moves = rawMoves.map(([face, dir]) => ({ face, isClockwise: dir === Direction.CLOCKWISE }));
+    const result = solveFromState(state, 'Y'); // returns { moves, messages }
+    const moves = result.moves.map(([face, dir]) => ({ face, isClockwise: dir === Direction.CLOCKWISE }));
+    const messages = Array.isArray(result.messages) ? result.messages : [];
     playbackRef.current = {
       active: true,
       playing: false,
       moves,
+      messages,
       currentIndex: -1,
       goToStart: false,
       goToEnd: false,
       queuedStep: null,
     };
+    // Show message for the first move (index 0), if any
+    const firstMsg = messages.find(m => m.index === 0);
+    setStatusMessage(firstMsg ? firstMsg.text : '');
     syncPlaybackUI();
   }, [syncPlaybackUI]);
 
   const handleReset = useCallback(() => {
     stopPlaybackSession();
     resetCube();
+    setStatusMessage('');
   }, [resetCube, stopPlaybackSession]);
 
   const handleShuffle = useCallback(async () => {
@@ -535,6 +543,7 @@ export default function App() {
     const state = buildCubeStateFromPieces(piecesRef.current);
     let jsonString = JSON.stringify(state, null, 2);
     console.log(jsonString);
+    setStatusMessage('');
   }, [shuffleCube, stopPlaybackSession]);
 
   const onPlayPause = useCallback(() => {
@@ -677,34 +686,59 @@ export default function App() {
       const p = playbackRef.current;
       if (p.active && !animationStateRef.current.isAnimating) {
         if (p.queuedStep === 'next' && p.currentIndex < p.moves.length - 1) {
-          const move = p.moves[p.currentIndex + 1];
+          const nextIndex = p.currentIndex + 1;
+          const msg = p.messages.find(m => m.index === nextIndex);
+          if (msg) setStatusMessage(msg.text);
+          const move = p.moves[nextIndex];
           rotateCubeFace(move.face, move.isClockwise);
           p.currentIndex += 1;
           p.queuedStep = null;
+          if (p.currentIndex >= p.moves.length - 1) {
+            p.playing = false;
+            setStatusMessage('Solved!');
+          }
           syncPlaybackUI();
         } else if (p.queuedStep === 'prev' && p.currentIndex >= 0) {
+          // Before reversing, show message aligned to the move being undone index
+          const msg = p.messages.find(mo => mo.index === p.currentIndex);
+          if (msg) setStatusMessage(msg.text); else setStatusMessage('');
           const m = p.moves[p.currentIndex];
           rotateCubeFace(m.face, !m.isClockwise);
           p.currentIndex -= 1;
           p.queuedStep = null;
           syncPlaybackUI();
         } else if (p.goToStart && p.currentIndex >= 0) {
+          const msg = p.messages.find(mo => mo.index === p.currentIndex);
+          if (msg) setStatusMessage(msg.text); else setStatusMessage('');
           const m = p.moves[p.currentIndex];
           rotateCubeFace(m.face, !m.isClockwise);
           p.currentIndex -= 1;
           if (p.currentIndex < 0) p.goToStart = false;
           syncPlaybackUI();
         } else if (p.goToEnd && p.currentIndex < p.moves.length - 1) {
-          const move = p.moves[p.currentIndex + 1];
+          const nextIndex = p.currentIndex + 1;
+          const msg = p.messages.find(m => m.index === nextIndex);
+          if (msg) setStatusMessage(msg.text);
+          const move = p.moves[nextIndex];
           rotateCubeFace(move.face, move.isClockwise);
           p.currentIndex += 1;
-          if (p.currentIndex >= p.moves.length - 1) p.goToEnd = false;
+          if (p.currentIndex >= p.moves.length - 1) {
+            p.goToEnd = false;
+            p.playing = false;
+            setStatusMessage('Solved!');
+          }
           syncPlaybackUI();
         } else if (p.playing && p.currentIndex < p.moves.length - 1) {
-          const move = p.moves[p.currentIndex + 1];
+          const nextIndex = p.currentIndex + 1;
+          const msg = p.messages.find(m => m.index === nextIndex);
+          if (msg) setStatusMessage(msg.text);
+          const move = p.moves[nextIndex];
           rotateCubeFace(move.face, move.isClockwise);
           p.currentIndex += 1;
-          if (p.currentIndex >= p.moves.length - 1) p.playing = false;
+          if (p.currentIndex >= p.moves.length - 1) {
+            p.playing = false;
+            setStatusMessage('Solved!');
+          }
           syncPlaybackUI();
         }
       }
@@ -878,6 +912,9 @@ export default function App() {
       <div className="main-content">
         <div ref={mountRef} className="cube-container" />
         <div className="control-panel">
+          {statusMessage && (
+            <div className="status-message">{statusMessage}</div>
+          )}
           <div className="action-buttons">
             <button onClick={beginSolve}>Solve</button>
             <button onClick={handleShuffle}>Shuffle</button>
