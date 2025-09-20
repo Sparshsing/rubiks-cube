@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import './App.css'
@@ -381,6 +381,21 @@ export default function App() {
   const orientationRef = useRef({});
   const touchState = useRef({ timeout: null, lastTouch: { x: 0, y: 0 } });
   const isShufflingRef = useRef(false);
+  const playbackRef = useRef({
+    active: false,
+    playing: false,
+    moves: [],
+    currentIndex: -1, // index of last-applied move
+    goToStart: false,
+    goToEnd: false,
+    queuedStep: null, // 'next' | 'prev' | null
+  });
+  const [playbackUI, setPlaybackUI] = useState({ active: false, playing: false, currentIndex: -1, total: 0 });
+
+  const syncPlaybackUI = useCallback(() => {
+    const p = playbackRef.current;
+    setPlaybackUI({ active: p.active, playing: p.playing, currentIndex: p.currentIndex, total: p.moves.length });
+  }, []);
 
   const resetCube = useCallback(() => {
     if (!cubeRef.current) return;
@@ -474,6 +489,97 @@ export default function App() {
 
     isShufflingRef.current = false;
   }, [rotateCubeFace]);
+
+  const stopPlaybackSession = useCallback(() => {
+    if (!playbackRef.current.active) return;
+    playbackRef.current = {
+      active: false,
+      playing: false,
+      moves: [],
+      currentIndex: -1,
+      goToStart: false,
+      goToEnd: false,
+      queuedStep: null,
+    };
+    syncPlaybackUI();
+  }, [syncPlaybackUI]);
+
+  const beginSolve = useCallback(() => {
+    if (animationStateRef.current.isAnimating) return;
+    // Hardcoded absolute-face moves using color initials: G, B, Y, W, R, O
+    const moves = [
+      { face: 'R', isClockwise: true },
+      { face: 'Y', isClockwise: true },
+      { face: 'R', isClockwise: false },
+      { face: 'Y', isClockwise: false },
+      { face: 'G', isClockwise: true },
+      { face: 'G', isClockwise: false },
+      { face: 'O', isClockwise: true },
+      { face: 'W', isClockwise: true },
+      { face: 'O', isClockwise: false },
+      { face: 'W', isClockwise: false },
+    ];
+    playbackRef.current = {
+      active: true,
+      playing: false,
+      moves,
+      currentIndex: -1,
+      goToStart: false,
+      goToEnd: false,
+      queuedStep: null,
+    };
+    syncPlaybackUI();
+  }, [syncPlaybackUI]);
+
+  const handleReset = useCallback(() => {
+    stopPlaybackSession();
+    resetCube();
+  }, [resetCube, stopPlaybackSession]);
+
+  const handleShuffle = useCallback(async () => {
+    stopPlaybackSession();
+    await shuffleCube();
+  }, [shuffleCube, stopPlaybackSession]);
+
+  const onPlayPause = useCallback(() => {
+    const p = playbackRef.current;
+    if (!p.active) return;
+    if (p.currentIndex >= p.moves.length - 1) return; // nothing to play
+    p.playing = !p.playing;
+    syncPlaybackUI();
+  }, [syncPlaybackUI]);
+
+  const onNext = useCallback(() => {
+    const p = playbackRef.current;
+    if (!p.active) return;
+    p.playing = false;
+    if (p.currentIndex < p.moves.length - 1) p.queuedStep = 'next';
+    syncPlaybackUI();
+  }, [syncPlaybackUI]);
+
+  const onPrev = useCallback(() => {
+    const p = playbackRef.current;
+    if (!p.active) return;
+    p.playing = false;
+    if (p.currentIndex >= 0) p.queuedStep = 'prev';
+    syncPlaybackUI();
+  }, [syncPlaybackUI]);
+
+  const onFirst = useCallback(() => {
+    const p = playbackRef.current;
+    if (!p.active) return;
+    p.playing = false;
+    if (p.currentIndex >= 0) p.goToStart = true;
+    syncPlaybackUI();
+  }, [syncPlaybackUI]);
+
+  const onLast = useCallback(() => {
+    const p = playbackRef.current;
+    if (!p.active) return;
+    p.playing = false;
+    if (p.currentIndex < p.moves.length - 1) p.goToEnd = true;
+    syncPlaybackUI();
+  }, [syncPlaybackUI]);
 
   useEffect(() => {
     const mountElement = mountRef.current;
@@ -571,6 +677,42 @@ export default function App() {
         }
       }
 
+      // Playback runner: advance/rewind/step when not animating
+      const p = playbackRef.current;
+      if (p.active && !animationStateRef.current.isAnimating) {
+        if (p.queuedStep === 'next' && p.currentIndex < p.moves.length - 1) {
+          const move = p.moves[p.currentIndex + 1];
+          rotateCubeFace(move.face, move.isClockwise);
+          p.currentIndex += 1;
+          p.queuedStep = null;
+          syncPlaybackUI();
+        } else if (p.queuedStep === 'prev' && p.currentIndex >= 0) {
+          const m = p.moves[p.currentIndex];
+          rotateCubeFace(m.face, !m.isClockwise);
+          p.currentIndex -= 1;
+          p.queuedStep = null;
+          syncPlaybackUI();
+        } else if (p.goToStart && p.currentIndex >= 0) {
+          const m = p.moves[p.currentIndex];
+          rotateCubeFace(m.face, !m.isClockwise);
+          p.currentIndex -= 1;
+          if (p.currentIndex < 0) p.goToStart = false;
+          syncPlaybackUI();
+        } else if (p.goToEnd && p.currentIndex < p.moves.length - 1) {
+          const move = p.moves[p.currentIndex + 1];
+          rotateCubeFace(move.face, move.isClockwise);
+          p.currentIndex += 1;
+          if (p.currentIndex >= p.moves.length - 1) p.goToEnd = false;
+          syncPlaybackUI();
+        } else if (p.playing && p.currentIndex < p.moves.length - 1) {
+          const move = p.moves[p.currentIndex + 1];
+          rotateCubeFace(move.face, move.isClockwise);
+          p.currentIndex += 1;
+          if (p.currentIndex >= p.moves.length - 1) p.playing = false;
+          syncPlaybackUI();
+        }
+      }
+
       renderer.render( scene, camera );
     }
     renderer.setAnimationLoop( animate );
@@ -634,6 +776,8 @@ export default function App() {
 
       // Prevent starting a new animation while one is in progress
       if (animationStateRef.current.isAnimating) return;
+      // Disable manual interactions during playback session
+      if (playbackRef.current.active) return;
 
       // Determine rotation direction: true for left-click, false for right-click
       const isClockwise = event.button === 0;
@@ -647,6 +791,7 @@ export default function App() {
       event.preventDefault();
       
       if (animationStateRef.current.isAnimating) return;
+      if (playbackRef.current.active) return;
 
       const touch = event.touches[0];
 
@@ -738,32 +883,38 @@ export default function App() {
         <div ref={mountRef} className="cube-container" />
         <div className="control-panel">
           <div className="action-buttons">
-            <button onClick={() => {
-              const state = buildCubeStateFromPieces(piecesRef.current);
-              console.log('Current cube state:', state);
-              try { console.log(JSON.stringify(state, null, 2)); } catch {}
-            }}>Solve</button>
-            <button onClick={shuffleCube}>Shuffle</button>
-            <button onClick={resetCube}>Reset</button>
+            <button onClick={beginSolve}>Solve</button>
+            <button onClick={handleShuffle}>Shuffle</button>
+            <button onClick={handleReset}>Reset</button>
           </div>
+          {playbackUI.active && (
+            <div className="playback-controls">
+              <div className="move-indicator">Move {Math.max(0, playbackUI.currentIndex + 1)} / {playbackUI.total}</div>
+              <button onClick={onFirst} disabled={!playbackUI.active || playbackUI.currentIndex < 0}>{"|<"}</button>
+              <button onClick={onPrev} disabled={!playbackUI.active || playbackUI.currentIndex < 0}>{"<"}</button>
+              <button onClick={onPlayPause} disabled={playbackUI.currentIndex >= playbackUI.total - 1}>{playbackUI.playing ? 'Pause' : 'Play'}</button>
+              <button onClick={onNext} disabled={!playbackUI.active || playbackUI.currentIndex >= playbackUI.total - 1}>{">"}</button>
+              <button onClick={onLast} disabled={!playbackUI.active || playbackUI.currentIndex >= playbackUI.total - 1}>{">|"}</button>
+            </div>
+          )}
           <div className="instructions">
             <div><span className="control-label">Mouse:</span> Left/Right click a face to rotate.</div>
             <div><span className="control-label">Touch:</span> Tap/Double-tap a face to rotate.</div>
             <div><span className="control-label">Buttons:</span> Rotate faces from the current perspective.</div>
           </div>
           <div className="rotation-buttons">
-            <button onClick={() => rotateCubeFace(orientationRef.current['F'])}>F</button>
-            <button onClick={() => rotateCubeFace(orientationRef.current['F'], false)}>F'</button>
-            <button onClick={() => rotateCubeFace(orientationRef.current['R'])}>R</button>
-            <button onClick={() => rotateCubeFace(orientationRef.current['R'], false)}>R'</button>
-            <button onClick={() => rotateCubeFace(orientationRef.current['L'])}>L</button>
-            <button onClick={() => rotateCubeFace(orientationRef.current['L'], false)}>L'</button>
-            <button onClick={() => rotateCubeFace(orientationRef.current['U'])}>U</button>
-            <button onClick={() => rotateCubeFace(orientationRef.current['U'], false)}>U'</button>
-            <button onClick={() => rotateCubeFace(orientationRef.current['D'])}>D</button>
-            <button onClick={() => rotateCubeFace(orientationRef.current['D'], false)}>D'</button>
-            <button onClick={() => rotateCubeFace(orientationRef.current['B'])}>B</button>
-            <button onClick={() => rotateCubeFace(orientationRef.current['B'], false)}>B'</button>
+            <button disabled={playbackUI.active} onClick={() => rotateCubeFace(orientationRef.current['F'])}>F</button>
+            <button disabled={playbackUI.active} onClick={() => rotateCubeFace(orientationRef.current['F'], false)}>F'</button>
+            <button disabled={playbackUI.active} onClick={() => rotateCubeFace(orientationRef.current['R'])}>R</button>
+            <button disabled={playbackUI.active} onClick={() => rotateCubeFace(orientationRef.current['R'], false)}>R'</button>
+            <button disabled={playbackUI.active} onClick={() => rotateCubeFace(orientationRef.current['L'])}>L</button>
+            <button disabled={playbackUI.active} onClick={() => rotateCubeFace(orientationRef.current['L'], false)}>L'</button>
+            <button disabled={playbackUI.active} onClick={() => rotateCubeFace(orientationRef.current['U'])}>U</button>
+            <button disabled={playbackUI.active} onClick={() => rotateCubeFace(orientationRef.current['U'], false)}>U'</button>
+            <button disabled={playbackUI.active} onClick={() => rotateCubeFace(orientationRef.current['D'])}>D</button>
+            <button disabled={playbackUI.active} onClick={() => rotateCubeFace(orientationRef.current['D'], false)}>D'</button>
+            <button disabled={playbackUI.active} onClick={() => rotateCubeFace(orientationRef.current['B'])}>B</button>
+            <button disabled={playbackUI.active} onClick={() => rotateCubeFace(orientationRef.current['B'], false)}>B'</button>
           </div>
         </div>
       </div>
