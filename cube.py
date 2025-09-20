@@ -86,18 +86,21 @@ class Cube:
     Cube can be rotated around a color, in clockwise or anticlockwise direction.
     """
     
-    def __init__(self):
-        self.cube = dict()
+    def __init__(self, cube_state=None):
+        if cube_state:
+            self.cube = cube_state
+        else:
+            self.cube = dict()
 
-        for color in Color:
-            self.cube[color] = dict()
-            color_triplets = get_clockwise_triplets_for_color(color)
-            # corners
-            for triplet in color_triplets:
-                self.cube[color][(triplet[1], triplet[2])] = color
-            # edges
-            for triplet in color_triplets:
-                self.cube[color][triplet[1]] = color
+            for color in Color:
+                self.cube[color] = dict()
+                color_triplets = get_clockwise_triplets_for_color(color)
+                # corners
+                for triplet in color_triplets:
+                    self.cube[color][(triplet[1], triplet[2])] = color
+                # edges
+                for triplet in color_triplets:
+                    self.cube[color][triplet[1]] = color
 
         self.moves = []
 
@@ -174,9 +177,11 @@ class Cube:
 
     def undo(self):
         try:
-            last_move = self.moves.pop()
+            last_move = self.moves[-1]
             opp_dir = Direction.ANTICLOCKWISE if last_move[1] == Direction.CLOCKWISE else Direction.CLOCKWISE
             self.rotate(last_move[0], opp_dir)
+            self.moves.pop()
+            self.moves.pop()
         except IndexError:
             print("Cannot Undo further")
 
@@ -257,7 +262,7 @@ class Cube:
         return cube_matrix
 
 
-    def display_cube(self, front_color=Color.WHITE, top_color=Color.GREEN, rewrite=False):
+    def display_cube(self, front_color=Color.YELLOW, top_color=Color.ORANGE, rewrite=False):
         """Print the cube in a fixed block with ANSI colors, overwriting the previous one."""
 
         cube_matrix = self.to_cube_matrix(front_color, top_color)

@@ -11,6 +11,7 @@ class Solver:
         self.cube = cube
 
     def make_cross(self, color: Color):
+        # print("solving first layer cross")
         bottom = color
         top = OPPPOSITES[bottom]
         top_triplets = get_clockwise_triplets_for_color(top)
@@ -94,11 +95,12 @@ class Solver:
         # Complete BOTTOM color cross
         for t, f, r in top_triplets:
             # rotate top to match front color edge
-            while (self.cube.cube[f][top] != f):
+            while (not (self.cube.cube[f][top] == f and self.cube.cube[top][f] == bottom)):
                 self.cube.rotate(top, Direction.CLOCKWISE)
             
             self.cube.rotate(f, Direction.CLOCKWISE)
             self.cube.rotate(f, Direction.CLOCKWISE)
+
 
 
     def solve_first_layer(self, color: Color):
@@ -127,10 +129,9 @@ class Solver:
             if fr_corner_top == top and fr_corner_front == f and fr_corner_right == r:
                 continue
             
-            # check if required_colors is on some other corner on top layer
+            # check if required_colors is on some corner on top layer
             required_colors = (t, f, r)
-            other_triplets = [t for t in top_triplets if t != triplet]
-            for other_triplet in other_triplets:
+            for other_triplet in top_triplets:
                 other_t, other_f, other_r = other_triplet
                 other_corner_colors = self.cube.get_corner_colors(other_t, other_f, other_r)
                 
@@ -146,8 +147,6 @@ class Solver:
             # print('Rotating bottom')
             is_correct_corner = False
             while (not is_correct_corner):
-                # if self.cube.cube[f][(bottom, r)] in (t, f, r) and self.cube.cube[bottom][(r, f)] in (t, f, r) and self.cube.cube[r][(f, bottom)] in (t, f, r):
-                
                 # bottom right corner colors
                 br_corner_colors = self.cube.get_corner_colors(f, bottom, r)
 
@@ -185,6 +184,15 @@ class Solver:
             
             # print(f'\n Fixed Corner {t.name, f.name, r.name} \n')
             # self.cube.display_cube()
+        
+        # verify first layer is completed
+        for triplet in top_triplets:
+            t, f, r = triplet
+            if self.cube.cube[f][t] != f or self.cube.cube[t][f] != t:
+                raise Exception(f"Invalid First Layer. Edge {t.name, f.name} is not correctly placed")
+            if self.cube.cube[f][(r,t)] != f or self.cube.cube[t][(f,r)] != t or self.cube.cube[r][(t,f)] != r:
+                raise Exception(f"Invalid First Layer. Corner {t.name, f.name, r.name} is not correctly oriented")
+                
 
 
     def solve_second_layer(self, top: Color):
@@ -194,18 +202,34 @@ class Solver:
 
         top_triplets = get_clockwise_triplets_for_color(top)
 
+        iteration = 0
         while True:
+            iteration += 1
+            if iteration > 8:
+                raise Exception("Error in Layer 2, iterations exceeded")
+
             for triplet in top_triplets:
                 t, f, r = triplet
                 l = OPPPOSITES[r]
-
-                # rotate top till edge front color matches front, and edge top color is a side color
+                back = OPPPOSITES[l]
+                
+                # find edge piece to swap on top layer
+                rotations_needed = 0
                 found = False
-                for i in range(4):
-                    if self.cube.cube[f][top] == f and self.cube.cube[top][f] != top:
+                for neighbour in [f, r, back, l]:
+                    if self.cube.cube[neighbour][top] == f and self.cube.cube[top][neighbour] != top:
                         found = True
                         break
+                    rotations_needed += 1
+                
+                if rotations_needed == 4:
+                    rotations_needed = 0
+
+                while rotations_needed > 0:
                     self.cube.rotate(top, Direction.CLOCKWISE)
+                    rotations_needed -= 1
+
+                # print("Solving for", t.name, f.name, r.name, found)
 
                 move = None
                 if found:
@@ -240,7 +264,7 @@ class Solver:
                         self.cube.rotate(top, Direction.CLOCKWISE)
 
                 if move=="left":
-                    # print(f"\nFound {found}: Moving Left: {t.name, f.name, r.name}")
+                    # print(f"\nFound {found}: Moving top edge to Left: {t.name, f.name, r.name}")
                     # move top piece to left
                     self.cube.rotate(top, Direction.ANTICLOCKWISE)
                     self.cube.rotate(l, Direction.ANTICLOCKWISE)
@@ -252,7 +276,7 @@ class Solver:
                     self.cube.rotate(f, Direction.ANTICLOCKWISE)
                 
                 elif move=="right":
-                    # print(f"\nFound {found}: Moving Right: {t.name, f.name, r.name}")
+                    # print(f"\nFound {found}: Moving top edge to Right: {t.name, f.name, r.name}")
                     # move top piece to right
                     self.cube.rotate(top, Direction.CLOCKWISE)
                     self.cube.rotate(r, Direction.CLOCKWISE)
@@ -279,6 +303,10 @@ class Solver:
 
             if correct == 4:
                 break
+        
+        if correct != 4:
+            raise Exception("Second Layer not solved")
+        
 
 
     def make_third_layer_cross(self, top: Color):
@@ -577,6 +605,45 @@ def save_cube(cube, filename):
         json.dump(cube_dict, f)
 
 
+def moves_to_string(moves):
+        move_map = {
+            'Y': 'U',
+            'R': 'F',
+            'G': 'R',
+            'B': 'L',
+            'O': 'B',
+            'W': 'D'
+        }
+
+        move_string = ""
+        for move in moves:
+            face_color = move_map[move[0].name[0]]
+            direction = "'" if move[1] == Direction.ANTICLOCKWISE else ""
+            move_string = move_string + " " + face_color+ direction
+        
+        return move_string
+
+
+def load_cube_from_json(cube_json_dict):
+    color_map = {
+        "W": Color.WHITE,
+        "B": Color.BLUE,
+        "Y": Color.YELLOW,
+        "R": Color.RED,
+        "G": Color.GREEN,
+        "O": Color.ORANGE
+    }
+    cube_state = dict()
+    for color in cube_json_dict:
+        cube_state[color_map[color]] = dict()
+        for key, value in cube_json_dict[color].items():
+            if len(key)==1:
+                neighbours = color_map[key]
+            else:
+                neighbours = (color_map[key[0]], color_map[key[1]])
+            cube_state[color_map[color]][neighbours] = color_map[value]
+    return cube_state
+
 if __name__ == "__main__":
     cube = Cube()
 
@@ -591,18 +658,28 @@ if __name__ == "__main__":
     # print("\nundo\n")
     # cube.display_cube()
 
-    cube.shuffle(seed=200)
-    print("\n Shuffled\n")
-    cube.display_cube(top)
+    # cube_json_dict = {"W":{"B":"O","BO":"W","OG":"W","G":"G","O":"O","GR":"Y","R":"B","RB":"B"},"B":{"Y":"W","R":"R","W":"W","OW":"B","RY":"W","WR":"Y","O":"G","YO":"G"},"Y":{"B":"B","G":"W","RG":"R","BR":"G","GO":"O","R":"B","O":"Y","OB":"Y"},"R":{"B":"W","GY":"B","YB":"O","WG":"B","Y":"Y","W":"R","BW":"R","G":"Y"},"G":{"Y":"G","YR":"W","WO":"R","W":"O","O":"B","OY":"Y","RW":"O","R":"G"},"O":{"WB":"O","GW":"G","W":"Y","G":"O","YG":"G","B":"R","Y":"R","BY":"R"}}
+    cube_json_dict = {"W":{"R":"R","G":"W","OG":"B","BO":"R","RB":"W","GR":"B","O":"R","B":"Y"},"O":{"G":"W","GW":"O","BY":"W","WB":"G","Y":"O","B":"Y","W":"B","YG":"Y"},"G":{"O":"B","R":"W","W":"O","WO":"W","RW":"Y","OY":"R","Y":"G","YR":"R"},"R":{"W":"W","G":"G","BW":"O","B":"B","YB":"G","WG":"O","GY":"Y","Y":"G"},"B":{"YO":"R","OW":"W","WR":"G","O":"O","R":"O","RY":"Y","Y":"B","W":"R"},"Y":{"OB":"B","O":"G","BR":"O","B":"Y","GO":"B","G":"R","RG":"G","R":"Y"}}
 
+    cube = Cube(load_cube_from_json(cube_json_dict))
+    cube.display_cube(top, Color.ORANGE)
+    # exit()
+    # cube.shuffle(seed=200)
+    # print("\n Shuffled\n")
+    # cube.display_cube(top)
+
+    cube.moves = []
     solver = Solver(cube)
 
     solver.solve_cube(top)
 
     print("\n Final\n")
-    cube.display_cube(Color.YELLOW)
+    cube.display_cube(top)
 
-    save_cube(cube, "cube.json")
+
+    print(f"\nMoves: {len(solver.cube.moves)}\n", moves_to_string(solver.cube.moves))
+
+    # save_cube(cube, "cube.json")
 
 
 
