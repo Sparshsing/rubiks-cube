@@ -2,10 +2,11 @@ import { useEffect, useRef, useCallback, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import './App.css'
+import { solveFromState, Direction } from './solver.js';
 
 
 import initial_cube_state from './cube.json' assert { type: 'json' };
-console.log(initial_cube_state['W']);
+console.log(initial_cube_state);
 
 
 // cube center peices fixed wrt its origin. Camera moves around the cube on mouse interaction (with help of OrbitControls)
@@ -438,10 +439,10 @@ export default function App() {
     const piecesToAnimate = pieces.filter(p => p.position.dot(axis) > 0.5);
 
     console.log("Rotating pieces on face:", face);
-    console.log("Axis:", axis);
-    console.log("Pieces:", piecesToAnimate.map(p => [p.name, p.position.x, p.position.y, p.position.z]));
-    console.log("piece rotations:", piecesToAnimate.map(p => [p.name, p.rotation.x, p.rotation.y, p.rotation.z]));
-    console.log("piece:", piecesToAnimate);
+    // console.log("Axis:", axis);
+    // console.log("Pieces:", piecesToAnimate.map(p => [p.name, p.position.x, p.position.y, p.position.z]));
+    // console.log("piece rotations:", piecesToAnimate.map(p => [p.name, p.rotation.x, p.rotation.y, p.rotation.z]));
+    // console.log("piece:", piecesToAnimate);
 
 
     animationStateRef.current = {
@@ -506,19 +507,10 @@ export default function App() {
 
   const beginSolve = useCallback(() => {
     if (animationStateRef.current.isAnimating) return;
-    // Hardcoded absolute-face moves using color initials: G, B, Y, W, R, O
-    const moves = [
-      { face: 'R', isClockwise: true },
-      { face: 'Y', isClockwise: true },
-      { face: 'R', isClockwise: false },
-      { face: 'Y', isClockwise: false },
-      { face: 'G', isClockwise: true },
-      { face: 'G', isClockwise: false },
-      { face: 'O', isClockwise: true },
-      { face: 'W', isClockwise: true },
-      { face: 'O', isClockwise: false },
-      { face: 'W', isClockwise: false },
-    ];
+    const state = buildCubeStateFromPieces(piecesRef.current);
+    // Choose top face color for solver (keep consistent with Python: 'Y')
+    const rawMoves = solveFromState(state, 'Y'); // returns Array<[face, dir]>
+    const moves = rawMoves.map(([face, dir]) => ({ face, isClockwise: dir === Direction.CLOCKWISE }));
     playbackRef.current = {
       active: true,
       playing: false,
@@ -538,7 +530,11 @@ export default function App() {
 
   const handleShuffle = useCallback(async () => {
     stopPlaybackSession();
-    await shuffleCube();
+    // await shuffleCube();
+    console.log("cube state");
+    const state = buildCubeStateFromPieces(piecesRef.current);
+    let jsonString = JSON.stringify(state);
+    console.log(jsonString);
   }, [shuffleCube, stopPlaybackSession]);
 
   const onPlayPause = useCallback(() => {
@@ -618,13 +614,13 @@ export default function App() {
     cubeRef.current = cube;
     scene.add(cube)
 
-    console.log('cube children before')
-    console.log(cube.children)
+    // console.log('cube children before')
+    // console.log(cube.children)
 
     const pieces = initializeCube(cube);
 
-    console.log('cube children after')
-    console.log(cube.children)
+    // console.log('cube children after')
+    // console.log(cube.children)
 
     console.log("Cube Initialized");
 
@@ -640,7 +636,7 @@ export default function App() {
 
     // console.log("")
 
-    console.log("Camera rotation", camera.rotation, camera.getWorldDirection(new THREE.Vector3), camera.up)
+    // console.log("Camera rotation", camera.rotation, camera.getWorldDirection(new THREE.Vector3), camera.up)
     // camera.rotateOnAxis(new THREE.Vector3(1, 0, 0), Math.PI/4)
     // console.log(camera.localToWorld(new THREE.Vector3(0, 0, 0)))
     // console.log("Camera rotation after", camera.rotation, camera.getWorldDirection(new THREE.Vector3))
@@ -761,7 +757,7 @@ export default function App() {
         'L': OPPOSITE_FACES[rightFace],
       };
 
-      console.log(`Front: ${frontFace}, Up: ${upFace}, Right: ${rightFace}`);
+      // console.log(`Front: ${frontFace}, Up: ${upFace}, Right: ${rightFace}`);
     };
 
     controls.addEventListener('change', updateCameraOrientation);
