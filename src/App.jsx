@@ -71,7 +71,7 @@ const OPPOSITE_FACES = {
 const GREEN = 0x00ff00
 const BLUE = 0x0000ff
 const YELLOW = 0xffff00
-const WHITE = 0xfffff0
+const WHITE = 0xffffff
 const RED = 0xff0000
 const ORANGE = 0xffa500
 
@@ -86,11 +86,58 @@ const COLOR_MAP = {
 }
 
 
+// Subtle grid texture used to differentiate center stickers
+function createCenterStickerTexture() {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  // base
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size, size);
+
+  // light grid lines
+  ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+  ctx.lineWidth = 1;
+  const step = 8;
+  for (let x = 0; x <= size; x += step) {
+    ctx.beginPath();
+    ctx.moveTo(x + 0.5, 0);
+    ctx.lineTo(x + 0.5, size);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= size; y += step) {
+    ctx.beginPath();
+    ctx.moveTo(0, y + 0.5);
+    ctx.lineTo(size, y + 0.5);
+    ctx.stroke();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const CENTER_STICKER_TEXTURE = createCenterStickerTexture();
+
+
 function makeCenterPiece(faceColor){
 
   const pieceGeometry = new THREE.BoxGeometry( 0.95, 0.95, 0.95);
-  const faceColorMaterial = new THREE.MeshPhongMaterial({emissive: COLOR_MAP[faceColor]});
-  const greyMaterial = new THREE.MeshPhongMaterial({emissive: 0x808080});
+  const faceColorMaterial = new THREE.MeshStandardMaterial({
+    color: COLOR_MAP[faceColor],
+    map: CENTER_STICKER_TEXTURE,
+    metalness: 0.2,
+    roughness: 0.55,
+  });
+  const greyMaterial = new THREE.MeshStandardMaterial({
+    color: 0x222222,
+    metalness: 0.1,
+    roughness: 0.7,
+  });
 
   // calculate face color index (+x, -x, +y, -y, +z, -z)
   const piecePosition = POSITION_MAP[faceColor]
@@ -105,6 +152,8 @@ function makeCenterPiece(faceColor){
   centerPieceMaterials[faceColorIndex] = faceColorMaterial;
 
   const centerPieceMesh = new THREE.Mesh(pieceGeometry, centerPieceMaterials);
+  centerPieceMesh.castShadow = true;
+  centerPieceMesh.receiveShadow = true;
   centerPieceMesh.position.set(...piecePosition);
   // centerPieceMesh.quaternion = new THREE.Quaternion(0, 0, 0, 1);
   // centerPieceMesh.rotation.set(...ORIENTATION_MAP[face_color]);
@@ -120,9 +169,21 @@ function makeCenterPiece(faceColor){
 function makeEdgePiece(frontFace, sideFace, frontColor, sideColor){
 
   const pieceGeometry = new THREE.BoxGeometry( 0.9, 0.9, 0.9);
-  const frontColorMaterial = new THREE.MeshPhongMaterial({emissive: COLOR_MAP[frontColor]});
-  const sideColorMaterial = new THREE.MeshPhongMaterial({emissive: COLOR_MAP[sideColor]});
-  const greyMaterial = new THREE.MeshPhongMaterial({emissive: 0x808080});
+  const frontColorMaterial = new THREE.MeshStandardMaterial({
+    color: COLOR_MAP[frontColor],
+    metalness: 0.15,
+    roughness: 0.5,
+  });
+  const sideColorMaterial = new THREE.MeshStandardMaterial({
+    color: COLOR_MAP[sideColor],
+    metalness: 0.15,
+    roughness: 0.5,
+  });
+  const greyMaterial = new THREE.MeshStandardMaterial({
+    color: 0x222222,
+    metalness: 0.1,
+    roughness: 0.7,
+  });
 
   // calculate face color index (+x, -x, +y, -y, +z, -z)
   const piecePosition = [POSITION_MAP[frontFace][0] + POSITION_MAP[sideFace][0], POSITION_MAP[frontFace][1] + POSITION_MAP[sideFace][1], POSITION_MAP[frontFace][2] + POSITION_MAP[sideFace][2]]
@@ -146,6 +207,8 @@ function makeEdgePiece(frontFace, sideFace, frontColor, sideColor){
   edgePieceMaterials[sideColorIndex] = sideColorMaterial;
 
   const edgePieceMesh = new THREE.Mesh(pieceGeometry, edgePieceMaterials);
+  edgePieceMesh.castShadow = true;
+  edgePieceMesh.receiveShadow = true;
   edgePieceMesh.position.set(...piecePosition);
   edgePieceMesh.name = frontColor + sideColor
   edgePieceMesh.userData.type = 'edge';
@@ -159,10 +222,26 @@ function makeEdgePiece(frontFace, sideFace, frontColor, sideColor){
 function makeCornerPiece(topFace, frontFace, rightFace, topColor, frontColor, rightColor){
 
   const pieceGeometry = new THREE.BoxGeometry( 0.9, 0.9, 0.9);
-  const topColorMaterial = new THREE.MeshPhongMaterial({emissive: COLOR_MAP[topColor]});
-  const frontColorMaterial = new THREE.MeshPhongMaterial({emissive: COLOR_MAP[frontColor]});
-  const rightColorMaterial = new THREE.MeshPhongMaterial({emissive: COLOR_MAP[rightColor]});
-  const greyMaterial = new THREE.MeshPhongMaterial({emissive: 0x808080});
+  const topColorMaterial = new THREE.MeshStandardMaterial({
+    color: COLOR_MAP[topColor],
+    metalness: 0.15,
+    roughness: 0.5,
+  });
+  const frontColorMaterial = new THREE.MeshStandardMaterial({
+    color: COLOR_MAP[frontColor],
+    metalness: 0.15,
+    roughness: 0.5,
+  });
+  const rightColorMaterial = new THREE.MeshStandardMaterial({
+    color: COLOR_MAP[rightColor],
+    metalness: 0.15,
+    roughness: 0.5,
+  });
+  const greyMaterial = new THREE.MeshStandardMaterial({
+    color: 0x222222,
+    metalness: 0.1,
+    roughness: 0.7,
+  });
 
   // calculate face color index (+x, -x, +y, -y, +z, -z)
   const piecePosition = [
@@ -195,6 +274,8 @@ function makeCornerPiece(topFace, frontFace, rightFace, topColor, frontColor, ri
   cornerPieceMaterials[rightColorIndex] = rightColorMaterial;
 
   const cornerPieceMesh = new THREE.Mesh(pieceGeometry, cornerPieceMaterials);
+  cornerPieceMesh.castShadow = true;
+  cornerPieceMesh.receiveShadow = true;
   cornerPieceMesh.position.set(...piecePosition);
   cornerPieceMesh.name = topFace + frontFace + rightFace
   cornerPieceMesh.userData.type = 'corner';
@@ -600,17 +681,40 @@ export default function App() {
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(mountElement.clientWidth, mountElement.clientHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     mountElement.appendChild(renderer.domElement);
 
-    // add light to scene
-    // const color = 0xFFFF00;
-    // const intensity = 3;
-    
-    // const light2 = new THREE.DirectionalLight(0xFFFFFF, 1)
-    // const light = new THREE.SpotLight(color, 5);
-    // light.position.set(0, 0, 0);
-    // scene.add(light);
+    // Lighting setup for depth and subtle highlights
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.25);
+    scene.add(ambientLight);
+
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x888888, 0.9);
+    hemiLight.position.set(0, 2, 0);
+    scene.add(hemiLight);
+
+    const dirLight1 = new THREE.DirectionalLight(0xffffff, 1.0);
+    dirLight1.position.set(3, 5, 4);
+    dirLight1.castShadow = true;
+    dirLight1.shadow.mapSize.width = 1024;
+    dirLight1.shadow.mapSize.height = 1024;
+    dirLight1.shadow.camera.near = 0.5;
+    dirLight1.shadow.camera.far = 20;
+    scene.add(dirLight1);
+
+    const dirLight2 = new THREE.DirectionalLight(0xffffff, 0.6);
+    dirLight2.position.set(-4, 3, -3);
+    dirLight2.castShadow = false;
+    scene.add(dirLight2);
+
+    // Soft bounce light from below to lift bottom-facing colors
+    const bounceLight = new THREE.PointLight(0xffffff, 0.55, 30);
+    bounceLight.position.set(0, -3, 0);
+    scene.add(bounceLight);
 
     // const material = new THREE.MeshNormalMaterial();
 
@@ -627,6 +731,16 @@ export default function App() {
     // console.log(cube.children)
 
     const pieces = initializeCube(cube);
+
+    // Ground plane to catch soft shadows
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 20),
+      new THREE.ShadowMaterial({ opacity: 0.2 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -1.6;
+    ground.receiveShadow = true;
+    scene.add(ground);
 
     // console.log('cube children after')
     // console.log(cube.children)
